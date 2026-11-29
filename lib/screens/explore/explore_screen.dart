@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../models/concert_model.dart';
@@ -69,6 +71,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   List<CityModel> _popularCities = [];
   List<String> _genres = ['Semua'];
+  Set<String> _aiMatchedVenues = <String>{};
+  String _aiMatchedCity = '';
   List<ConcertModel> _allConcerts = [];
   List<ConcertModel> _filteredConcerts = [];
   bool _isLoading = true;
@@ -146,14 +150,30 @@ class _ExploreScreenState extends State<ExploreScreen> {
     });
     try {
       await _dataService.fetchConcertsFromSupabase();
-      final cities = await _dataService.getCities();
+      final cityNames = await _aiBackendService.fetchPopularCities();
+      const palette = [
+        (bg: Color(0xFFE0E7FF), text: Color(0xFF1B2A8C)),
+        (bg: Color(0xFFFCE7F3), text: Color(0xFFC2185B)),
+        (bg: Color(0xFFFEF3C7), text: Color(0xFFB45309)),
+        (bg: Color(0xFFDCFCE7), text: Color(0xFF15803D)),
+        (bg: Color(0xFFE8EEFB), text: Color(0xFF2563EB)),
+      ];
+      final cities = <CityModel>[];
+      for (var i = 0; i < cityNames.length && i < 5; i++) {
+        final color = palette[i % palette.length];
+        cities.add(CityModel(
+          name: cityNames[i],
+          bgColor: color.bg,
+          textColor: color.text,
+        ));
+      }
       final genres = await _dataService.getGenres();
       final concerts = await _dataService.getEvents();
 
       if (!mounted) return;
       setState(() {
         _popularCities = cities;
-        _genres = genres;
+        _genres = ['Semua', ...genres];
         _allConcerts = concerts;
         _filteredConcerts =
             concerts.length > 10 ? concerts.take(10).toList() : concerts;
@@ -168,6 +188,29 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
   }
 
+  Future<void> _applyCityFilterWithAi() async {
+    final city = _selectedCity;
+    if (city == 'Semua') {
+      _aiMatchedVenues = <String>{};
+      _aiMatchedCity = '';
+      _applyFilters();
+      return;
+    }
+    if (_aiMatchedCity == city && _aiMatchedVenues.isNotEmpty) {
+      _applyFilters();
+      return;
+    }
+
+    final venues = _allConcerts.map((c) => c.venue).toSet().toList();
+    final matched = await _aiBackendService.matchCities(city, venues);
+    if (!mounted || _selectedCity != city) return;
+    setState(() {
+      _aiMatchedCity = city;
+      _aiMatchedVenues = matched;
+    });
+    _applyFilters();
+  }
+
   void _applyFilters() {
     final q = _searchQuery.trim().toLowerCase();
 
@@ -176,7 +219,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       final matchFav = !_onlyFavorites || _dataService.isFavorite(concert.id);
 
       final matchCity = _selectedCity == 'Semua' ||
-          concert.venue.toLowerCase().contains(_selectedCity.toLowerCase());
+          _aiMatchedVenues.contains(concert.venue);
 
       final matchGenre = _selectedGenre == 'Semua' ||
           concert.category.toLowerCase() == _selectedGenre.toLowerCase();
@@ -222,6 +265,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
     setState(() {
       _onlyFavorites = false;
       _selectedCity = 'Semua';
+      _aiMatchedVenues = <String>{};
+      _aiMatchedCity = '';
       _selectedGenre = 'Semua';
       _selectedDate = null;
       _selectedPrice = _PriceFilterOption.all;
@@ -241,7 +286,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         _selectedCity = cityName;
       }
     });
-    _applyFilters();
+    unawaited(_applyCityFilterWithAi());
   }
 
   String _formatShortDate(DateTime dt) {
@@ -457,7 +502,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   if (_selectedCity != 'Semua')
                     TextButton(
                       onPressed: () {
-                        setState(() => _selectedCity = 'Semua');
+                        setState(() {
+                          _selectedCity = 'Semua';
+                          _aiMatchedVenues = <String>{};
+                          _aiMatchedCity = '';
+                        });
                         _applyFilters();
                       },
                       style: TextButton.styleFrom(
@@ -542,7 +591,33 @@ class _ExploreScreenState extends State<ExploreScreen> {
     );
   }
 
-  /// Search bar biasa dengan toggle tombol [✨ AI Search] di kanan (Fitur 2)
+  /// Menentukan mode AI otomatis dari jumlah kata yang diketik.
+  /// 3 kata atau lebih -> AI mengambil alih pencarian.
+  void _onSearchChanged(String value) {
+    final wordCount = value.trim().isEmpty
+        ? 0
+        : value.trim().split(RegExp(r'\s+')).length;
+    final shouldUseAi = wordCount >= 3;
+
+    _searchQuery = value;
+    if (shouldUseAi) {
+      _isAiSearchMode = true;
+      _applyFilters();
+      if (!_isAiSearching) _runAiSearch(value);
+      return;
+    }
+
+    if (_isAiSearchMode && !_isAiSearching) {
+      _isAiSearchMode = false;
+      _isAiSearching = false;
+      _activeAiFilter = null;
+      _aiSearchResults = [];
+      _aiSearchMessage = '';
+    }
+    _applyFilters();
+  }
+
+  /// Search bar dengan auto-AI: 3+ kata memicu AI Search (Fitur 2).
   Widget _buildSearchBarWithAiToggle() {
     final isDark = AppColors.isDark(context);
     final borderColor = isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0);
@@ -550,197 +625,90 @@ class _ExploreScreenState extends State<ExploreScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                label: _isAiSearchMode
-                    ? 'Pencarian AI: ketik bahasa alami'
-                    : 'Cari artis, venue, atau kota',
-                textField: true,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: _isAiSearchMode
-                        ? (isDark
-                            ? const Color(0xFF1E1B4B)
-                            : const Color(0xFFEEF2FF))
-                        : (isDark
-                            ? AppColors.darkSurfaceVariant
-                            : AppColors.searchBarBg),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: _isAiSearchMode
-                          ? const Color(0xFF6366F1)
-                          : borderColor,
-                      width: _isAiSearchMode ? 1.5 : 1.0,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _isAiSearchMode
-                            ? Icons.auto_awesome_rounded
-                            : Icons.search,
-                        size: 20,
-                        color: _isAiSearchMode
-                            ? const Color(0xFF6366F1)
-                            : (isDark
-                                ? AppColors.darkTextSecondary
-                                : AppColors.textGrey),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          onChanged: (val) {
-                            if (_isAiSearchMode) {
-                              setState(() {});
-                            } else {
-                              _searchQuery = val;
-                              _applyFilters();
-                            }
-                          },
-                          onSubmitted: _isAiSearchMode
-                              ? _runAiSearch
-                              : null,
-                          textInputAction: _isAiSearchMode
-                              ? TextInputAction.search
-                              : TextInputAction.done,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: isDark ? AppColors.darkText : AppColors.textDark,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: _isAiSearchMode
-                                ? 'Contoh: konser rock di Malang tahun 2027...'
-                                : 'Cari artis, venue, atau kota',
-                            hintStyle: TextStyle(
-                              fontSize: 13,
-                              color: isDark
-                                  ? AppColors.darkTextSecondary
-                                  : AppColors.textGrey,
-                            ),
-                            border: InputBorder.none,
-                            isDense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                      ),
-                      if (_isAiSearchMode && _isAiSearching)
-                        const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                                Color(0xFF6366F1)),
-                          ),
-                        )
-                      else if (_isAiSearchMode && _searchController.text.isNotEmpty)
-                        IconButton(
-                          tooltip: 'Cari dengan AI',
-                          onPressed: _isAiSearching
-                              ? null
-                              : () => _runAiSearch(_searchController.text),
-                          constraints: const BoxConstraints(
-                              minWidth: 36, minHeight: 36),
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(Icons.send_rounded,
-                              size: 18, color: Color(0xFF6366F1)),
-                        )
-                      else if (!_isAiSearchMode && _searchQuery.isNotEmpty)
-                        IconButton(
-                          tooltip: 'Hapus kata kunci pencarian',
-                          onPressed: () {
-                            _searchController.clear();
-                            _searchQuery = '';
-                            _applyFilters();
-                          },
-                          constraints: const BoxConstraints(
-                              minWidth: 36, minHeight: 36),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(Icons.close_rounded,
-                              size: 18,
-                              color: isDark
-                                  ? AppColors.darkTextSecondary
-                                  : AppColors.textGrey),
-                        ),
-                    ],
-                  ),
-                ),
+        Semantics(
+          label: 'Cari artis, venue, atau kota, atau ajukan pertanyaan untuk bantuan AI',
+          textField: true,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: _isAiSearchMode
+                  ? (isDark ? const Color(0xFF1E1B4B) : const Color(0xFFEEF2FF))
+                  : (isDark
+                      ? AppColors.darkSurfaceVariant
+                      : AppColors.searchBarBg),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _isAiSearchMode ? const Color(0xFF6366F1) : borderColor,
+                width: _isAiSearchMode ? 1.5 : 1.0,
               ),
             ),
-            const SizedBox(width: 10),
-
-            // ✨ Tombol Toggle AI Search
-            Tooltip(
-              message: _isAiSearchMode ? 'Kembali ke pencarian biasa' : 'Aktifkan AI Search',
-              child: GestureDetector(
-                onTap: () {
-                  if (_isAiSearchMode) {
-                    _clearAiSearch();
-                  } else {
-                    setState(() {
-                      _isAiSearchMode = true;
+            child: Row(
+              children: [
+                Icon(
+                  _isAiSearchMode ? Icons.auto_awesome_rounded : Icons.search,
+                  size: 20,
+                  color: _isAiSearchMode
+                      ? const Color(0xFF6366F1)
+                      : (isDark
+                          ? AppColors.darkTextSecondary
+                          : AppColors.textGrey),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: _onSearchChanged,
+                    onSubmitted: _isAiSearchMode ? _runAiSearch : null,
+                    textInputAction: _isAiSearchMode
+                        ? TextInputAction.search
+                        : TextInputAction.done,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: isDark ? AppColors.darkText : AppColors.textDark,
+                    ),
+                    decoration: const InputDecoration(
+                      hintText: 'Cari artis, venue, kota, atau tanya AI',
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+                if (_isAiSearchMode && _isAiSearching)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor:
+                          AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
+                    ),
+                  )
+                else if (_searchController.text.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Hapus kata kunci pencarian',
+                    onPressed: () {
                       _searchController.clear();
                       _searchQuery = '';
-                    });
-                  }
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    gradient: _isAiSearchMode
-                        ? const LinearGradient(
-                            colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          )
-                        : null,
-                    color: _isAiSearchMode
-                        ? null
-                        : (isDark
-                            ? AppColors.darkSurface
-                            : Colors.white),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: _isAiSearchMode
-                          ? Colors.transparent
-                          : borderColor,
+                      if (_isAiSearchMode) _clearAiSearch();
+                      _applyFilters();
+                    },
+                    constraints:
+                        const BoxConstraints(minWidth: 36, minHeight: 36),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : AppColors.textGrey,
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_rounded,
-                        size: 16,
-                        color: _isAiSearchMode
-                            ? Colors.white
-                            : const Color(0xFF6366F1),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'AI',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: _isAiSearchMode
-                              ? Colors.white
-                              : const Color(0xFF6366F1),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ],
     );

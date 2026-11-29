@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_colors.dart';
 import '../../models/concert_model.dart';
 import '../../services/data_service.dart';
 import '../../services/supabase_service.dart';
 import '../../widgets/concert_media.dart';
+import '../../widgets/concert_location_map.dart';
 import '../auth/login_screen.dart';
 import '../checkout/select_ticket_screen.dart';
 import '../promoter/widgets/concert_image_widget.dart';
@@ -34,6 +37,7 @@ class _ConcertDetailScreenState extends State<ConcertDetailScreen> {
   String? _producerAvatarUrlFetched;
   String? _producerNameFetched;
 
+
   @override
   void initState() {
     super.initState();
@@ -48,6 +52,24 @@ class _ConcertDetailScreenState extends State<ConcertDetailScreen> {
   void dispose() {
     DataService().stockVersionNotifier.removeListener(_onRealtimeStockUpdate);
     super.dispose();
+  }
+
+  Future<void> _openGoogleMaps() async {
+    final lat = _currentConcert.venueLatitude;
+    final lng = _currentConcert.venueLongitude;
+    final query = Uri.encodeComponent(_currentConcert.venue);
+    final uri = (lat != null && lng != null)
+        ? Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng')
+        : Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Google Maps tidak dapat dibuka di perangkat ini.'),
+        ),
+      );
+    }
   }
 
   void _safeSetState(VoidCallback fn) {
@@ -357,6 +379,10 @@ class _ConcertDetailScreenState extends State<ConcertDetailScreen> {
 
                       // 4. Bagian Deskripsi Konser
                       _buildDescriptionSection(),
+                      const SizedBox(height: 24),
+
+                      // 5. Peta Lokasi Konser (di bawah deskripsi)
+                      _buildLocationSection(),
                       const SizedBox(height: 100),
                     ],
                   ),
@@ -610,6 +636,86 @@ class _ConcertDetailScreenState extends State<ConcertDetailScreen> {
     );
   }
 
+  Widget _buildLocationSection() {
+    final lat = _currentConcert.venueLatitude;
+    final lng = _currentConcert.venueLongitude;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.map_outlined, size: 18, color: AppColors.primary),
+              SizedBox(width: 8),
+              Text(
+                'Lokasi Konser',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _currentConcert.venue,
+            style: const TextStyle(fontSize: 13.5, color: AppColors.textGrey),
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: SizedBox(
+              height: 180,
+              child: ConcertLocationMap(
+                destination: (lat != null && lng != null)
+                    ? LatLng(lat, lng)
+                    : null,
+                venueLabel: _currentConcert.venue,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: _openGoogleMaps,
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Buka Google Maps'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Menghasilkan inisial nama produser untuk avatar tanpa foto.
+  String _initialsOf(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .take(2)
+        .toList();
+    if (parts.isEmpty) return 'P';
+    return parts.map((p) => p[0].toUpperCase()).join();
+  }
+
   /// Kartu Produser (Foto Profil di kiri, badge 👑 Produser di atas nama produser tebal)
   Widget _buildProducerCard() {
     final producerName = (_producerNameFetched?.isNotEmpty == true)
@@ -620,8 +726,9 @@ class _ConcertDetailScreenState extends State<ConcertDetailScreen> {
 
     final avatarSource = _producerAvatarUrlFetched ??
         _currentConcert.producerAvatarUrl ??
-        _currentConcert.logoImageUrl ??
         '';
+
+    final initials = _initialsOf(producerName);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -642,18 +749,20 @@ class _ConcertDetailScreenState extends State<ConcertDetailScreen> {
       ),
       child: Row(
         children: [
-          // Foto Profil / Avatar Produser (persegi rounded 76x76)
+          // Foto Profil / Avatar Produser (persegi rounded 76x76).
+          // Tanpa foto: tampilkan inisial nama produser, bukan foto lain.
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
               width: 76,
               height: 76,
-              child: ConcertImageWidget(
-                imageSource: avatarSource.isNotEmpty ? avatarSource : null,
-                fit: BoxFit.cover,
-                fallbackIcon: Icons.person_rounded,
-                fallbackLabel: 'Produser',
-              ),
+              child: avatarSource.isNotEmpty
+                  ? ConcertImageWidget(
+                      imageSource: avatarSource,
+                      fit: BoxFit.cover,
+                      fallbackWidget: _ProducerInitialsAvatar(initials: initials),
+                    )
+                  : _ProducerInitialsAvatar(initials: initials),
             ),
           ),
           const SizedBox(width: 16),
@@ -987,6 +1096,38 @@ class _ConcertDetailScreenState extends State<ConcertDetailScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Avatar inisial produser ketika foto profil belum tersedia.
+class _ProducerInitialsAvatar extends StatelessWidget {
+  final String initials;
+
+  const _ProducerInitialsAvatar({required this.initials});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 76,
+      height: 76,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1B2A8C), Color(0xFF6B1D7C)],
+        ),
+      ),
+      child: Text(
+        initials.isEmpty ? 'P' : initials,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 26,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.5,
         ),
       ),
     );

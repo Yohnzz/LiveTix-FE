@@ -27,12 +27,9 @@ class _GateCrewMainScreenState extends State<GateCrewMainScreen>
   late Animation<double> _laserAnimation;
   late MobileScannerController _scannerController;
 
-  String _selectedGate = 'Gate A';
-  List<String> _gates = [
-    'Gate A',
-    'Gate B',
-    'Gate C',
-  ];
+  String _selectedGate = '';
+  List<String> _gates = [];
+  List<String> _selectedGateCategories = [];
 
   bool _isTorchOn = false;
   bool _isSoundOn = true;
@@ -87,7 +84,8 @@ class _GateCrewMainScreenState extends State<GateCrewMainScreen>
       _targetCapacity = promoterConcert.totalCapacity;
     }
 
-    // Ambil daftar pos gate yang ditentukan produser
+    // Ambil daftar pos gate & kategori tiket per gate dari database produser.
+    // Tidak ada default Gate A/B/C; hanya gate yang benar-benar dibuat produser.
     if (promoterConcert != null && promoterConcert.gates.isNotEmpty) {
       final Set<String> gateSet = {
         ...promoterConcert.gates,
@@ -95,18 +93,16 @@ class _GateCrewMainScreenState extends State<GateCrewMainScreen>
       };
       _gates = gateSet.toList();
     } else {
-      final Set<String> gateSet = {
-        'Gate A',
-        'Gate B',
-        'Gate C',
-        assignment.gateName,
-      };
-      _gates = gateSet.toList();
+      _gates = [assignment.gateName];
     }
 
     if (!_gates.contains(_selectedGate)) {
       _selectedGate = assignment.gateName;
     }
+
+    final categories = promoterConcert?.gateCategories[_selectedGate] ??
+        const <String>[];
+    _selectedGateCategories = List<String>.from(categories);
 
     // Muat metrik statistik dan riwayat check-in dari Supabase
     final stats =
@@ -1428,6 +1424,58 @@ class _GateCrewMainScreenState extends State<GateCrewMainScreen>
                   ),
                 ),
               ),
+              if (_selectedGateCategories.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E293B),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF334155)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Kategori tiket yang dipegang gate ini',
+                        style: TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _selectedGateCategories
+                            .map(
+                              (category) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0F766E),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  category,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
 
               // Viewfinder Scanner Kamera HP Asli

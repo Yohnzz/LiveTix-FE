@@ -439,6 +439,13 @@ class GateCrewService {
             .map((c) => c.id)
             .toSet();
         filteredLoaded = loaded.where((m) {
+          // Gate Crew melihat dirinya sendiri (penugasannya sendiri).
+          final isSelf = m.id == currentUserId ||
+              (m.email.toLowerCase() == (currentUser?.email ?? '').toLowerCase() &&
+                  (currentUser?.email ?? '').isNotEmpty);
+          if (isSelf) return true;
+
+          // Produser melihat crew miliknya / crew pada konser miliknya.
           final isMyProducer = m.producerId == currentUserId;
           final isMyConcert = m.activeAssignment != null &&
               myConcertIds.contains(m.activeAssignment!.concertId);

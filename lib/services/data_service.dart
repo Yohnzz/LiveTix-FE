@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart' hide LocalStorage;
 import 'supabase_service.dart';
+import 'ai_backend_service.dart';
 import 'notification_service.dart';
 import 'promoter_data_service.dart';
 import 'dart:async';
@@ -654,10 +655,9 @@ class DataService {
         return false;
       }
 
-      // 1. Filter Kota
-      final matchCity = city == 'Semua' ||
-          city.isEmpty ||
-          concert.venue.toLowerCase().contains(city.toLowerCase());
+      // 1. Filter Kota: Jelajah memakai hasil keputusan AI via _aiMatchedVenues.
+      //    getEvents() tidak melakukan pencocokan kota lokal lagi.
+      const matchCity = true;
 
       // 2. Filter Genre
       final matchGenre = genre == 'Semua' ||
@@ -822,9 +822,51 @@ class DataService {
     return List.unmodifiable(_cities);
   }
 
-  /// Mengambil daftar genre
+  /// Daftar genre tetap LiveTix.
+  /// Dipakai bersama oleh filter genre di halaman Jelajah (User) dan
+  /// dropdown genre pada form tambah/edit konser (Produser).
+  static const List<String> supportedGenres = [
+    'Pop',
+    'Indie',
+    'Rock',
+    'Metal',
+    'EDM',
+    'Jazz',
+    'R&B',
+    'K-Pop',
+    'J-Pop',
+    'Dangdut',
+    'Koplo',
+    'Hip-Hop',
+    'Rap',
+    'Musik Klasik',
+    'Orkestra',
+  ];
+
+  /// Mengambil daftar genre tetap untuk filter dan form konser.
   Future<List<String>> getGenres() async {
-    return List.unmodifiable(const <String>[]);
+    return List.unmodifiable(supportedGenres);
+  }
+
+  /// Kota Populer sepenuhnya ditentukan oleh backend AI.
+  /// Flutter tidak melakukan geocoding maupun perhitungan skor lokal.
+  Future<List<CityModel>> getPopularCities({int limit = 5}) async {
+    final names = await AiBackendService().fetchPopularCities(limit: limit);
+    const palette = [
+      (bg: Color(0xFFE0E7FF), text: Color(0xFF1B2A8C)),
+      (bg: Color(0xFFFCE7F3), text: Color(0xFFC2185B)),
+      (bg: Color(0xFFFEF3C7), text: Color(0xFFB45309)),
+      (bg: Color(0xFFDCFCE7), text: Color(0xFF15803D)),
+      (bg: Color(0xFFE8EEFB), text: Color(0xFF2563EB)),
+    ];
+    return names.take(limit).toList().asMap().entries.map((entry) {
+      final color = palette[entry.key % palette.length];
+      return CityModel(
+        name: entry.value,
+        bgColor: color.bg,
+        textColor: color.text,
+      );
+    }).toList();
   }
 
   /// Mengambil daftar opsi tanggal
@@ -2047,6 +2089,8 @@ class DataService {
     final allocatedGate = TicketCodeGenerator.resolveGateForTier(
       gates: order.concert.gates,
       tierName: order.tier.name,
+      ticketIndex: order.quantity - 1,
+      gateCategories: order.concert.gateCategories,
     );
     final existingIndex =
         userTicketsNotifier.value.indexWhere((t) => t.id == order.orderId);
@@ -2124,6 +2168,8 @@ class DataService {
     final allocatedGate = TicketCodeGenerator.resolveGateForTier(
       gates: order.concert.gates,
       tierName: order.tier.name,
+      ticketIndex: order.quantity - 1,
+      gateCategories: order.concert.gateCategories,
     );
 
     final existingIndex =
@@ -2252,6 +2298,8 @@ class DataService {
         TicketCodeGenerator.resolveGateForTier(
           gates: order.concert.gates,
           tierName: order.tier.name,
+          ticketIndex: order.quantity - 1,
+          gateCategories: order.concert.gateCategories,
         );
 
     final orderPayload = {

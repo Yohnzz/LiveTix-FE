@@ -54,48 +54,71 @@ class TicketCodeGenerator {
     return 'LTX_${effectiveNik}_${cleanName}_${dateStr}_$uniqueCode';
   }
 
-  /// Menentukan Pos Gate masuk yang tepat berdasarkan daftar gate yang ditambahkan Produser
-  /// dan kategori/tier tiket yang dibeli.
+  /// Menentukan Pos Gate masuk berdasarkan daftar gate dari database Produser,
+  /// kategori tiket yang dipegang tiap gate, dan pembagian rata antar gate.
+  ///
+  /// Aturan:
+  /// 1. Jika ada gate yang secara eksplisit memegang kategori tiket ini,
+  ///    tiket dialokasikan ke salah satu gate tersebut (round-robin by [ticketIndex]).
+  /// 2. Jika belum ada pemetaan kategori, gunakan kecocokan nama gate (mis. VIP).
+  /// 3. Jika tidak ada kecocokan, semua gate dibagi rata.
   static String resolveGateForTier({
     required List<String> gates,
     required String tierName,
+    int ticketIndex = 0,
+    Map<String, List<String>> gateCategories = const {},
   }) {
     final validGates = gates
         .map((g) => g.trim())
         .where((g) => g.isNotEmpty)
         .toList();
 
-    if (validGates.isEmpty) return 'Gate A';
+    if (validGates.isEmpty) return '';
     if (validGates.length == 1) return validGates.first;
 
-    final cleanTier = tierName.toLowerCase();
+    final cleanTier = tierName.trim().toLowerCase();
 
-    // Prioritas 1: Cocokkan kata kunci kategori dengan nama Gate yang ditambahkan Produser
-    for (final g in validGates) {
+    // Prioritas 1: Gate yang memegang kategori tiket ini (dari form Produser).
+    final categoryHandlers = validGates
+        .where(
+          (g) => (gateCategories[g] ?? const <String>[])
+              .any((c) => c.trim().toLowerCase() == cleanTier),
+        )
+        .toList();
+    if (categoryHandlers.isNotEmpty) {
+      return categoryHandlers[ticketIndex % categoryHandlers.length];
+    }
+
+    // Prioritas 2: Kecocokan nama gate dengan kategori tiket (mis. VIP).
+    final nameMatches = validGates.where((g) {
       final cleanG = g.toLowerCase();
       if ((cleanTier.contains('vip') || cleanTier.contains('vvip')) &&
           (cleanG.contains('vip') ||
               cleanG.contains('utama') ||
               cleanG.contains('vvip'))) {
-        return g;
+        return true;
       }
       if ((cleanTier.contains('festival') || cleanTier.contains('fest')) &&
           (cleanG.contains('festival') || cleanG.contains('fest'))) {
-        return g;
+        return true;
       }
       if (cleanTier.contains('tribun') && cleanG.contains('tribun')) {
-        return g;
+        return true;
       }
       if ((cleanTier.contains('reguler') || cleanTier.contains('regular')) &&
           (cleanG.contains('reguler') || cleanG.contains('regular'))) {
-        return g;
+        return true;
       }
       if (cleanTier.contains('early') && cleanG.contains('early')) {
-        return g;
+        return true;
       }
+      return false;
+    }).toList();
+    if (nameMatches.isNotEmpty) {
+      return nameMatches[ticketIndex % nameMatches.length];
     }
 
-    // Prioritas 2: Jika tidak ada kecocokan eksplisit, gunakan Gate pertama produser
-    return validGates.first;
+    // Prioritas 3: Bagi rata semua gate yang tersedia.
+    return validGates[ticketIndex % validGates.length];
   }
 }

@@ -208,8 +208,6 @@ class AiBackendService {
   // ==========================================================================
   // FITUR 1: ASISTEN INFO KONSER (SISI USER)
   // ==========================================================================
-  /// Mengirim pertanyaan pengguna ke backend untuk dicocokkan dengan database
-  /// dan dijelaskan oleh AI berdasarkan data konser yang tersimpan.
   Future<AiConcertInfoResponse> askConcertInfo(String query) async {
     final clean = query.trim();
     if (clean.isEmpty) {
@@ -223,16 +221,14 @@ class AiBackendService {
 
     final uri = Uri.parse('$baseUrl/api/ai/concert-info');
     try {
-      debugPrint('[AiBackendService] askConcertInfo → POST $uri | query: "$clean"');
       final res = await _client.post(
         uri,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'query': clean}),
       ).timeout(const Duration(seconds: 25));
 
-      debugPrint('[AiBackendService] askConcertInfo ← HTTP ${res.statusCode}');
       if (res.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(res.body);
+        final data = jsonDecode(res.body);
         return AiConcertInfoResponse.fromJson(data);
       } else {
         return await _fallbackLocalConcertInfo(clean);
@@ -246,8 +242,6 @@ class AiBackendService {
   // ==========================================================================
   // FITUR 2: PENCARIAN KONSER DENGAN AI (SISI USER)
   // ==========================================================================
-  /// Mengirim query bahasa alami ke backend untuk diekstrak menjadi filter JSON
-  /// dan mengambil daftar konser yang cocok dari database.
   Future<AiSearchResponse> searchConcerts(String query) async {
     final clean = query.trim();
     if (clean.isEmpty) {
@@ -268,7 +262,7 @@ class AiBackendService {
       ).timeout(const Duration(seconds: 25));
 
       if (res.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(res.body);
+        final data = jsonDecode(res.body);
         final parsed = AiSearchResponse.fromJson(data);
         if (parsed.results.isEmpty) {
           return await _fallbackLocalSearch(clean);
@@ -337,7 +331,6 @@ class AiBackendService {
     final lowerQ = query.toLowerCase();
     final tokens = lowerQ.split(RegExp(r'\s+')).where((t) => t.length > 1).toList();
 
-    // Deteksi genre sederhana
     String? detectedGenre;
     for (final g in ['pop', 'rock', 'jazz', 'indie', 'metal', 'dangdut', 'hip hop', 'r&b']) {
       if (lowerQ.contains(g)) {
@@ -346,7 +339,6 @@ class AiBackendService {
       }
     }
 
-    // Deteksi kota sederhana
     String? detectedLocation;
     for (final loc in ['malang', 'jakarta', 'bandung', 'surabaya', 'yogyakarta', 'jogja', 'bali', 'semarang', 'medan']) {
       if (lowerQ.contains(loc)) {
@@ -355,7 +347,6 @@ class AiBackendService {
       }
     }
 
-    // Deteksi tahun
     int? detectedYear;
     final yearMatch = RegExp(r'\b(202[4-9]|203[0-9])\b').firstMatch(lowerQ);
     if (yearMatch != null) {
@@ -399,7 +390,6 @@ class AiBackendService {
       return true;
     }).toList();
 
-    // Jika filter terlalu spesifik sehingga 0, relaksasikan
     if (matches.isEmpty && meaningfulTokens.isNotEmpty) {
       matches = allConcerts.where((c) {
         final fullText = '${c.title} ${c.subtitle} ${c.venue}'.toLowerCase();
@@ -428,10 +418,53 @@ class AiBackendService {
   }
 
   // ==========================================================================
-  // FITUR 3: AI ASSISTANT DESKRIPSI (SISI PRODUSER)
+  // FITUR 5: KLASIFIKASI & FILTER KOTA DENGAN AI
   // ==========================================================================
-  /// Membantu produser menulis deskripsi konser singkat 1 paragraf berdasarkan instruksi
-  /// dan data form konser yang ada.
+
+  /// Kota Populer (Dummy - cepat & stabil)
+  Future<List<String>> fetchPopularCities({int limit = 5}) async {
+    final List<String> cities = [
+      "Jakarta",
+      "Bandung",
+      "Surabaya",
+      "Yogyakarta",
+      "Malang",
+      "Bali",
+      "Semarang",
+      "Medan",
+      "Solo",
+      "Bekasi"
+    ];
+    return cities.take(limit).toList();
+  }
+
+  /// Meminta backend AI menentukan venue mana yang masuk ke kota filter.
+  Future<Set<String>> matchCities(String city, List<String> venues) async {
+    if (city.trim().isEmpty || venues.isEmpty) return const <String>{};
+    final uri = Uri.parse('$baseUrl/api/ai/match-city');
+    try {
+      final res = await _client.post(
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'city': city.trim(), 'venues': venues}),
+      ).timeout(const Duration(seconds: 25));
+      if (res.statusCode != 200) return const <String>{};
+
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
+        return const <String>{};
+      }
+      final matches = decoded['matches'] as List<dynamic>? ?? const [];
+      return matches.map((e) => e.toString()).toSet();
+    } catch (e) {
+      debugPrint('[AiBackendService] matchCities error: $e');
+      return const <String>{};
+    }
+  }
+
+  // ==========================================================================
+  // FITUR 3 & 4 (tidak diubah)
+  // ==========================================================================
   Future<String> generateDescription({
     required String draft,
     String? title,
@@ -461,7 +494,7 @@ class AiBackendService {
       ).timeout(const Duration(seconds: 30));
 
       if (res.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(res.body);
+        final data = jsonDecode(res.body);
         final desc = data['description'] as String?;
         if (desc != null && desc.isNotEmpty) {
           return desc;
@@ -469,8 +502,7 @@ class AiBackendService {
         throw 'Respons deskripsi dari AI kosong.';
       } else {
         final Map<String, dynamic>? data = tryDecodeJson(res.body);
-        throw data?['message'] ??
-            'Gagal membuat deskripsi dari server (HTTP ${res.statusCode}).';
+        throw data?['message'] ?? 'Gagal membuat deskripsi dari server (HTTP ${res.statusCode}).';
       }
     } catch (e) {
       debugPrint('[AiBackendService] generateDescription error: $e');
@@ -479,12 +511,6 @@ class AiBackendService {
     }
   }
 
-  // ==========================================================================
-  // FITUR 4: BADGES BANNER OTOMATIS DARI DESKRIPSI (SISI PRODUSER)
-  // ==========================================================================
-  /// Meminta AI menyimpulkan 0-3 badge singkat dari deskripsi konser.
-  /// Mengembalikan list kosong bila deskripsi belum punya kata kunci kuat,
-  /// backend tidak aktif, atau terjadi kesalahan — badge memang opsional.
   Future<List<String>> generateBadges({
     required String description,
     String? title,
@@ -510,13 +536,12 @@ class AiBackendService {
       ).timeout(const Duration(seconds: 20));
 
       if (res.statusCode != 200) {
-        debugPrint(
-            '[AiBackendService] generateBadges ← HTTP ${res.statusCode}');
         return const [];
       }
 
       final decoded = jsonDecode(res.body);
       if (decoded is! Map) return const [];
+
       final rawList = decoded['badges'];
       if (rawList is! List) return const [];
 

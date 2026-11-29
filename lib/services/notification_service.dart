@@ -29,6 +29,12 @@ class NotificationService {
   static const String _androidChannelId = 'livetix_notifications';
   static const String _androidChannelName = 'Notifikasi LiveTix';
 
+  /// Channel khusus dengan sound kustom. Pada Android 8+ suara ditentukan oleh
+  /// channel, bukan oleh AndroidNotificationDetails.sound, sehingga notifikasi
+  /// yang butuh sound kustom wajib memakai channel ini.
+  static const String _androidSoundChannelId = 'livetix_notifications_sound';
+  static const String _androidSoundChannelName = 'Notifikasi LiveTix (Suara Kustom)';
+
   final ValueNotifier<List<AppNotificationModel>> notificationsNotifier =
       ValueNotifier<List<AppNotificationModel>>(const []);
   final ValueNotifier<NotificationLoadState> loadState =
@@ -110,10 +116,20 @@ class NotificationService {
       description: 'Pemberitahuan transaksi dan aktivitas LiveTix.',
       importance: Importance.high,
     );
-    await _localNotifications
+
+    const soundChannel = AndroidNotificationChannel(
+      _androidSoundChannelId,
+      _androidSoundChannelName,
+      description: 'Pemberitahuan LiveTix dengan suara kustom.',
+      importance: Importance.high,
+      sound: RawResourceAndroidNotificationSound('hmmm'),
+    );
+
+    final androidPlugin = _localNotifications
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(channel);
+            AndroidFlutterLocalNotificationsPlugin>();
+    await androidPlugin?.createNotificationChannel(channel);
+    await androidPlugin?.createNotificationChannel(soundChannel);
   }
 
   Future<void> _onAuthChanged(String? userId) async {
@@ -485,13 +501,15 @@ class NotificationService {
         body,
         const NotificationDetails(
           android: AndroidNotificationDetails(
-            _androidChannelId,
-            _androidChannelName,
+            _androidSoundChannelId,
+            _androidSoundChannelName,
             importance: Importance.high,
             priority: Priority.high,
             sound: RawResourceAndroidNotificationSound('hmmm'),
           ),
-          iOS: DarwinNotificationDetails(),
+          iOS: DarwinNotificationDetails(
+            sound: 'hmmm.mp3',
+          ),
         ),
       );
     } catch (_) {}

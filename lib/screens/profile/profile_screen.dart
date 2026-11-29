@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../models/ticket_order_model.dart';
 import '../../models/user_model.dart';
+import '../../services/app_update_service.dart';
 import '../../services/data_service.dart';
 import '../../services/google_auth_service.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/app_update_dialog.dart';
 import '../../widgets/user_avatar.dart';
 import '../auth/login_screen.dart';
 import '../promoter/producer_customer_service_screen.dart';
@@ -79,6 +81,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
         builder: (_) => EditProfileScreen(isDarkMode: _isDarkMode),
       ),
     );
+  }
+
+  Future<void> _checkForUpdate() async {
+    final release = await AppUpdateService().check();
+    if (!mounted) return;
+    if (release == null) {
+      final message = AppUpdateService().state.value.message;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message ?? 'Tidak ada pembaruan tersedia.'),
+          backgroundColor: message == null
+              ? const Color(0xFF039855)
+              : const Color(0xFFB91C1C),
+        ),
+      );
+      return;
+    }
+    AppUpdateDialog.show(context, release: release);
   }
 
   void _showInfoSheet({required String title, required String body}) {
@@ -360,6 +380,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 8),
+            _buildMenuItem(
+              icon: Icons.system_update_rounded,
+              title: 'Cek pembaruan aplikasi',
+              onTap: _checkForUpdate,
+            ),
             _buildMenuItem(
               icon: Icons.support_agent_rounded,
               title: 'Customer Service LiveTix (AI 24/7)',

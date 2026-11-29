@@ -29,14 +29,6 @@ class _FeaturedConcertCarouselState extends State<FeaturedConcertCarousel> {
     [Color(0xFF1B2A8C), Color(0xFF6B1D5C)],
   ];
 
-  static const List<String> _ribbonLabels = [
-    'Pilihan',
-    'Tur Spesial',
-    'Reuni',
-    'Populer',
-    'Konser Tunggal',
-  ];
-
   late final PageController _pageController;
   Timer? _autoSlideTimer;
   int _currentIndex = 0;
@@ -156,7 +148,6 @@ class _FeaturedConcertCarouselState extends State<FeaturedConcertCarousel> {
                       final gradientColors = concert.highlightGradientColors.isNotEmpty
                           ? concert.highlightGradientColors
                           : _stageGradients[index % _stageGradients.length];
-                      final ribbonText = _ribbonLabels[index % _ribbonLabels.length];
                       final isLast = index == widget.concerts.length - 1;
                       final isFav = favoriteIds.contains(concert.id);
 
@@ -165,7 +156,6 @@ class _FeaturedConcertCarouselState extends State<FeaturedConcertCarousel> {
                         child: FeaturedConcertCard(
                           concert: concert,
                           gradientColors: gradientColors,
-                          ribbonLabel: ribbonText,
                           isFavorite: isFav,
                           onFavoriteToggle: () =>
                               DataService().toggleFavorite(concert.id),
@@ -275,7 +265,6 @@ class _CarouselDotIndicatorState extends State<_CarouselDotIndicator> {
 class FeaturedConcertCard extends StatelessWidget {
   final ConcertModel? concert;
   final List<Color>? gradientColors;
-  final String ribbonLabel;
   final bool isFavorite;
   final VoidCallback? onFavoriteToggle;
   final VoidCallback? onTap;
@@ -284,11 +273,21 @@ class FeaturedConcertCard extends StatelessWidget {
     super.key,
     this.concert,
     this.gradientColors,
-    this.ribbonLabel = 'Pilihan',
     this.isFavorite = false,
     this.onFavoriteToggle,
     this.onTap,
   });
+
+  /// Pesan singkat pertama yang diatur Produser.
+  /// Bila kosong, pita kuning tidak ditampilkan sama sekali.
+  String? get _ribbonLabel {
+    final messages = concert?.shortMessages ?? const <String>[];
+    for (final message in messages) {
+      final clean = message.trim();
+      if (clean.isNotEmpty) return clean;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -327,37 +326,38 @@ class FeaturedConcertCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(20),
               child: Stack(
                 children: [
-                  // Pita kuning di kiri atas
-                  Positioned(
-                    top: 16,
-                    left: 16,
-                    child: ClipPath(
-                      clipper: _RibbonClipper(),
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 18, 6),
-                        color: AppColors.bannerYellow,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 14,
-                              color: Color(0xFF451A03),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              ribbonLabel,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
+                  // Pita kuning di kiri atas (hanya bila Produser mengatur pesan singkat)
+                  if (_ribbonLabel != null)
+                    Positioned(
+                      top: 16,
+                      left: 16,
+                      child: ClipPath(
+                        clipper: _RibbonClipper(),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(10, 6, 18, 6),
+                          color: AppColors.bannerYellow,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 14,
                                 color: Color(0xFF451A03),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              Text(
+                                _ribbonLabel!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF451A03),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
 
                   // Tombol favorit interaktif di kanan atas (44x44 tap target)
                   if (onFavoriteToggle != null)

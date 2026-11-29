@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../services/ai_backend_service.dart';
+import '../../../services/data_service.dart';
 import '../../../services/promoter_data_service.dart';
 import '../widgets/concert_image_widget.dart';
 import '../widgets/dashed_border_box.dart';
@@ -9,6 +10,8 @@ class Step1DetailPosterScreen extends StatelessWidget {
   final TextEditingController nameController;
   final TextEditingController dateTimeController;
   final TextEditingController descriptionController;
+  final String initialGenre;
+  final ValueChanged<String> onGenreChanged;
   final String posterFileName;
   final String? posterDataUrl;
   final String squareLogoFileName;
@@ -31,6 +34,8 @@ class Step1DetailPosterScreen extends StatelessWidget {
     required this.nameController,
     required this.dateTimeController,
     required this.descriptionController,
+    required this.initialGenre,
+    required this.onGenreChanged,
     required this.posterFileName,
     this.posterDataUrl,
     required this.squareLogoFileName,
@@ -245,7 +250,52 @@ class Step1DetailPosterScreen extends StatelessWidget {
 
               const SizedBox(height: 18),
 
-              // Form Field 3: DESKRIPSI ACARA
+              // Form Field 3: GENRE KONSER
+              _buildFieldLabel('GENRE KONSER *', labelColor),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: fieldBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: fieldBorder),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: DataService.supportedGenres.contains(initialGenre)
+                        ? initialGenre
+                        : DataService.supportedGenres.first,
+                    isExpanded: true,
+                    dropdownColor: isDarkMode
+                        ? const Color(0xFF1B2232)
+                        : Colors.white,
+                    icon: const Icon(Icons.arrow_drop_down_rounded,
+                        color: Color(0xFF1B2A8C)),
+                    items: DataService.supportedGenres
+                        .map(
+                          (genre) => DropdownMenuItem<String>(
+                            value: genre,
+                            child: Text(
+                              genre,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: textColor,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) onGenreChanged(value);
+                    },
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 18),
+
+              // Form Field 4: DESKRIPSI ACARA
               _buildFieldLabel('DESKRIPSI ACARA *', labelColor),
               const SizedBox(height: 8),
               _AiDescriptionField(

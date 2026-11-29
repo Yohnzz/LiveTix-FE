@@ -8,6 +8,9 @@
 
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Auto-update: menyimpan APK unduhan dan meminta install dari aplikasi. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Izin lokasi untuk tombol "Gunakan Lokasi Saat Ini" pada Step 2.
          Aplikasi tetap berjalan bila izin ditolak; pengguna bisa memilih
          venue lewat pencarian atau peta. -->
@@ -28,6 +31,15 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="livetix_notifications" />
+        <provider
+            android:name=".LiveTixFileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -85,5 +97,9 @@
         </intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <intent>
+            <action android:name="android.intent.action.INSTALL_PACKAGE" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
     </queries>
 </manifest>

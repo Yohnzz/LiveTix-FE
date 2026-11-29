@@ -677,6 +677,152 @@ Tentukan badge banner yang layak ditampilkan. Jika tidak ada kata kunci yang cuk
   }
 });
 
+// ============================================================================
+// FITUR 5: KLASIFIKASI KOTA & FILTER KOTA DENGAN AI
+// ============================================================================
+
+/**
+ * Meminta AI mengelompokkan venue konser menjadi nama kota induk.
+ * Output: map id konser -> nama kota.
+ */
+async function classifyConcertCities(concerts) {
+  const payload = concerts.map((c) => ({
+    id: String(c.id),
+    title: String(c.title || ''),
+    venue: String(c.venue || ''),
+    venue_address: String(c.venue_address || ''),
+    subtitle: String(c.subtitle || ''),
+    sold: Number(c.tickets_sold || 0),
+    likes: Number(c.likes_count || 0),
+  }));
+
+  const systemInstruction = `Anda adalah klasifikator lokasi konser LiveTix.
+Tugas Anda: menentukan NAMA KOTA INDUK dari setiap venue konser.
+
+ATURAN WAJIB:
+1. Balas HANYA JSON valid berformat {"cities": {"id_konser": "Nama Kota", ...}} tanpa markdown dan tanpa teks lain.
+2. Gunakan HANYA id yang diberikan. Jangan menambah atau mengurangi entri.
+3. Nama kota harus pendek, tanpa awalan "Kota ", "Kabupaten ", "Kab. ", dan tanpa akhiran "Regency" atau "City".
+   Contoh: "Kabupaten Malang" -> "Malang", "Kota Malang" -> "Malang", "Lapangan Tembak Bedali Lawang, Kabupaten Malang" -> "Malang".
+4. Jika venue hanya berisi nama gedung tanpa kota yang jelas, gunakan kota yang paling logis dari alamat atau subtitle. Jika tetap tidak ada, isi dengan string kosong "".
+5. Jangan mengarang kota jika tidak ada petunjuk lokasi sama sekali.`;
+
+  const userPrompt = `DAFTAR KONSER:
+${JSON.stringify(payload)}`;
+
+  const raw = String(await callGemini(systemInstruction, userPrompt, true))
+    .trim()
+    .replace(/^```(?:json)?/i, '')
+    .replace(/```$/, '')
+    .trim();
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (_) {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (match) {
+      try { parsed = JSON.parse(match[0]); } catch (_) { parsed = null; }
+    }
+  }
+
+  const cities = parsed && parsed.cities && typeof parsed.cities === 'object'
+    ? parsed.cities
+    : {};
+
+  const result = {};
+  for (const c of concerts) {
+    const rawCity = String(cities[String(c.id)] || '').trim();
+    result[String(c.id)] = rawCity
+      .replace(/^Kota\s+/i, '')
+      .replace(/^Kabupaten\s+/i, '')
+      .replace(/^Kab\.\s*/i, '')
+      .replace(/\s+Regency$/i, '')
+      .replace(/\s+City$/i, '')
+      .trim();
+  }
+  return result;
+}
+
+app.post('/api/ai/popular-cities', async (req, res) => {
+  try {
+    const limit = Math.min(5, Math.max(1, Number(req.body?.limit || 5)));
+    const concerts = await fetchVisibleConcerts();
+    if (!concerts.length) {
+      return res.json({ success: true, cities: [] });
+    }
+
+    const cityByConcert = await classifyConcertCities(concerts);
+    const scores = {};
+    for (const c of concerts) {
+      const city = cityByConcert[String(c.id)];
+      if (!city) continue;
+      const sold = Number(c.tickets_sold || 0);
+      const likes = Number(c.likes_count || 0);
+      scores[city] = (scores[city] || 0) + (sold * 10) + likes;
+    }
+
+    const cities = Object.entries(scores)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, limit)
+      .map(([name, score]) => ({ name, score }));
+
+    return res.json({ success: true, cities });
+  } catch (err) {
+    console.error('[Fitur 5] popular-cities error:', err.message);
+    return res.status(500).json({ success: false, cities: [], message: err.message });
+  }
+});
+
+app.post('/api/ai/match-city', async (req, res) => {
+  try {
+    const city = String(req.body?.city || '').trim();
+    const venues = Array.isArray(req.body?.venues) ? req.body.venues : [];
+    if (!city || !venues.length) {
+      return res.json({ success: true, matches: [] });
+    }
+
+    const systemInstruction = `Anda adalah penentu kecocokan kota konser LiveTix.
+Tugas Anda: untuk setiap venue, putuskan apakah venue tersebut berada di kota "${city}".
+
+ATURAN WAJIB:
+1. Balas HANYA JSON valid berformat {"matches": ["venue_asli_1", "venue_asli_2"]} tanpa markdown dan tanpa teks lain.
+2. Gunakan HANYA string venue yang persis diberikan. Jangan mengubah ejaan dan jangan menambah venue baru.
+3. Anggap cocok jika kota induknya sama, termasuk "Kota Malang", "Kabupaten Malang", dan "Malang Regency" untuk kota "Malang".
+4. Jangan memasukkan venue yang hanya mirip tetapi kota induknya berbeda.`;
+
+    const userPrompt = `KOTA FILTER: ${city}
+DAFTAR VENUE:
+${JSON.stringify(venues)}`;
+
+    const raw = String(await callGemini(systemInstruction, userPrompt, true))
+      .trim()
+      .replace(/^```(?:json)?/i, '')
+      .replace(/```$/, '')
+      .trim();
+
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (_) {
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (match) {
+        try { parsed = JSON.parse(match[0]); } catch (_) { parsed = null; }
+      }
+    }
+
+    const allowed = new Set(venues.map((v) => String(v)));
+    const matches = Array.isArray(parsed?.matches)
+      ? parsed.matches.map((v) => String(v)).filter((v) => allowed.has(v))
+      : [];
+
+    return res.json({ success: true, matches });
+  } catch (err) {
+    console.error('[Fitur 5] match-city error:', err.message);
+    return res.status(500).json({ success: false, matches: [], message: err.message });
+  }
+});
+
 app.listen(config.port, () => {
   console.log(`[LiveTix AI Backend] Berjalan di port ${config.port}`);
   console.log(`[Supabase] Terhubung ke: ${config.supabaseUrl}`);

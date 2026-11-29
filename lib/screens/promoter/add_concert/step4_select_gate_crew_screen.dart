@@ -9,6 +9,9 @@ class Step4SelectGateCrewScreen extends StatefulWidget {
   final ValueChanged<Map<String, String>> onCrewAssignmentsChanged;
   final List<String>? initialGates;
   final ValueChanged<List<String>>? onGatesChanged;
+  final Map<String, List<String>>? initialGateCategories;
+  final ValueChanged<Map<String, List<String>>>? onGateCategoriesChanged;
+  final List<String> availableCategories;
   final VoidCallback onNext;
   final VoidCallback onBack;
 
@@ -18,6 +21,9 @@ class Step4SelectGateCrewScreen extends StatefulWidget {
     required this.onCrewAssignmentsChanged,
     this.initialGates,
     this.onGatesChanged,
+    this.initialGateCategories,
+    this.onGateCategoriesChanged,
+    this.availableCategories = const [],
     required this.onNext,
     required this.onBack,
   });
@@ -30,6 +36,7 @@ class Step4SelectGateCrewScreen extends StatefulWidget {
 class _Step4SelectGateCrewScreenState extends State<Step4SelectGateCrewScreen> {
   final GateCrewService _gateCrewService = GateCrewService();
   late Map<String, String> _assignments;
+  late Map<String, List<String>> _gateCategories;
 
   // Daftar Pos Gate yang ditambahkan secara manual oleh Producer.
   // Secara default daftar Gate harus kosong.
@@ -39,6 +46,9 @@ class _Step4SelectGateCrewScreenState extends State<Step4SelectGateCrewScreen> {
   void initState() {
     super.initState();
     _assignments = Map<String, String>.from(widget.selectedCrewWithGate);
+    _gateCategories = Map<String, List<String>>.from(
+      widget.initialGateCategories ?? const {},
+    );
     if (widget.initialGates != null) {
       for (final gate in widget.initialGates!) {
         if (!_gateOptions.contains(gate)) {
@@ -52,6 +62,38 @@ class _Step4SelectGateCrewScreenState extends State<Step4SelectGateCrewScreen> {
         _gateOptions.add(gate);
       }
     }
+    // Pastikan setiap gate punya entri kategori (default kosong).
+    for (final gate in _gateOptions) {
+      _gateCategories.putIfAbsent(gate, () => <String>[]);
+    }
+  }
+
+  void _notifyCategories() {
+    widget.onGateCategoriesChanged?.call(
+      Map<String, List<String>>.from(_gateCategories),
+    );
+  }
+
+  void _toggleGateCategory(String gate, String category) {
+    setState(() {
+      final current = List<String>.from(_gateCategories[gate] ?? <String>[]);
+      if (current.contains(category)) {
+        current.remove(category);
+      } else {
+        current.add(category);
+      }
+      _gateCategories[gate] = current;
+    });
+    _notifyCategories();
+  }
+
+  List<String> _availableCategories() {
+    final names = widget.availableCategories
+        .map((e) => e.trim())
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .toList();
+    return names;
   }
 
   /// Kirim salinan map ke parent supaya state parent tidak berbagi
@@ -79,6 +121,51 @@ class _Step4SelectGateCrewScreenState extends State<Step4SelectGateCrewScreen> {
       }
     });
     _notify();
+  }
+
+  Widget _buildGateCategoryChips(
+    String gate,
+    Color textColor,
+    Color subtextColor,
+  ) {
+    final categories = _availableCategories();
+    final selected = _gateCategories[gate] ?? <String>[];
+
+    if (categories.isEmpty) {
+      return Text(
+        'Tambahkan kategori tiket di Langkah 3 terlebih dahulu.',
+        style: TextStyle(fontSize: 11, color: subtextColor),
+      );
+    }
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: categories.map((category) {
+        final isSelected = selected.contains(category);
+        return FilterChip(
+          label: Text(category),
+          selected: isSelected,
+          onSelected: (_) => _toggleGateCategory(gate, category),
+          labelStyle: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: isSelected ? Colors.white : textColor,
+          ),
+          backgroundColor: Colors.white,
+          selectedColor: const Color(0xFF1B2A8C),
+          checkmarkColor: Colors.white,
+          side: BorderSide(
+            color: isSelected
+                ? const Color(0xFF1B2A8C)
+                : const Color(0xFFD0D5DD),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        );
+      }).toList(),
+    );
   }
 
   void _validateAndProceed() {
@@ -122,16 +209,19 @@ class _Step4SelectGateCrewScreenState extends State<Step4SelectGateCrewScreen> {
     showDialog(
       context: context,
       builder: (ctx) => _AddGateDialog(
-        onAdd: (text) {
+                    onAdd: (text) {
           final exists = _gateOptions
               .any((g) => g.toLowerCase() == text.toLowerCase());
           if (!exists) {
             setState(() {
               _gateOptions.add(text);
+              _gateCategories.putIfAbsent(text, () => <String>[]);
             });
             widget.onGatesChanged?.call(List<String>.from(_gateOptions));
+            _notifyCategories();
           }
         },
+
       ),
     );
   }
@@ -541,8 +631,10 @@ class _Step4SelectGateCrewScreenState extends State<Step4SelectGateCrewScreen> {
                                           _gateOptions.remove(gate);
                                           _assignments.removeWhere(
                                               (k, v) => v == gate);
+                                          _gateCategories.remove(gate);
                                         });
                                         widget.onGatesChanged?.call(List<String>.from(_gateOptions));
+                                        _notifyCategories();
                                         _notify();
                                       },
                                       shape: RoundedRectangleBorder(
@@ -829,6 +921,21 @@ class _Step4SelectGateCrewScreenState extends State<Step4SelectGateCrewScreen> {
                                                 }
                                               },
                                             ),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Text(
+                                            'Kategori Tiket yang Dipegang:',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: subtextColor,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          _buildGateCategoryChips(
+                                            currentGate,
+                                            textColor,
+                                            subtextColor,
                                           ),
                                         ],
                                       ),

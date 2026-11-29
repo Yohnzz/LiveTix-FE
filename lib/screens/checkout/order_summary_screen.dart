@@ -186,9 +186,7 @@ class OrderSummaryScreen extends StatelessWidget {
                       const Color(0xFF15803D),
                     ),
                     if (order.concert.gates.isNotEmpty)
-                      ...order.concert.gates.map((g) => _buildPillTag(g, const Color(0xFFF8FAFC), AppColors.textGrey))
-                    else
-                      _buildPillTag('Gate A', const Color(0xFFF8FAFC), AppColors.textGrey),
+                      ...order.concert.gates.map((g) => _buildPillTag(g, const Color(0xFFF8FAFC), AppColors.textGrey)),
                   ],
                 ),
               ],

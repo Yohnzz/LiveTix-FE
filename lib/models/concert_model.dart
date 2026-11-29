@@ -182,11 +182,18 @@ class ConcertModel {
   /// List nama pos gerbang / Gate masuk konser yang dikonfigurasi oleh produser
   final List<String> gates;
 
+  /// Peta kategori tiket yang dipegang tiap gate (gate -> daftar kategori)
+  final Map<String, List<String>> gateCategories;
+
   /// ID Produser pemilik konser
   final String? producerId;
 
   /// Nama Produser pemilik konser (misal: "Hindia", "Java Promotor")
   final String? producerName;
+
+  /// Koordinat venue konser (hasil pemetaan Produser)
+  final double? venueLatitude;
+  final double? venueLongitude;
 
   /// URL Foto Profil Produser
   final String? producerAvatarUrl;
@@ -218,6 +225,7 @@ class ConcertModel {
     this.iconColor = const Color(0xFFC2185B),
     this.ticketTiers = const [],
     this.gates = const [],
+    this.gateCategories = const {},
     this.bannerImageUrl,
     this.bannerImageBytes,
     this.logoImageUrl,
@@ -227,6 +235,8 @@ class ConcertModel {
     this.likesCount = 0,
     this.producerId,
     this.producerName,
+    this.venueLatitude,
+    this.venueLongitude,
     this.producerAvatarUrl,
     this.description = '',
     this.highlights = const [],
@@ -265,6 +275,7 @@ class ConcertModel {
     Color? iconColor,
     List<TicketTierModel>? ticketTiers,
     List<String>? gates,
+    Map<String, List<String>>? gateCategories,
     String? bannerImageUrl,
     Uint8List? bannerImageBytes,
     bool clearBannerImage = false,
@@ -276,6 +287,8 @@ class ConcertModel {
     int? likesCount,
     String? producerId,
     String? producerName,
+    double? venueLatitude,
+    double? venueLongitude,
     String? producerAvatarUrl,
     String? description,
     List<String>? highlights,
@@ -297,6 +310,7 @@ class ConcertModel {
       iconColor: iconColor ?? this.iconColor,
       ticketTiers: ticketTiers ?? this.ticketTiers,
       gates: gates ?? this.gates,
+      gateCategories: gateCategories ?? this.gateCategories,
       bannerImageUrl:
           clearBannerImage ? null : (bannerImageUrl ?? this.bannerImageUrl),
       bannerImageBytes:
@@ -309,6 +323,8 @@ class ConcertModel {
       likesCount: likesCount ?? this.likesCount,
       producerId: producerId ?? this.producerId,
       producerName: producerName ?? this.producerName,
+      venueLatitude: venueLatitude ?? this.venueLatitude,
+      venueLongitude: venueLongitude ?? this.venueLongitude,
       producerAvatarUrl: producerAvatarUrl ?? this.producerAvatarUrl,
       description: description ?? this.description,
       highlights: highlights ?? this.highlights,
@@ -334,6 +350,19 @@ class ConcertModel {
           .map((s) => s.trim())
           .where((s) => s.isNotEmpty)
           .toList();
+    }
+
+    Map<String, List<String>> parsedGateCategories = const {};
+    if (json['gate_categories'] is Map) {
+      parsedGateCategories = (json['gate_categories'] as Map).map(
+        (key, value) => MapEntry(
+          key.toString(),
+          (value as List? ?? const [])
+              .map((e) => e.toString())
+              .where((e) => e.trim().isNotEmpty)
+              .toList(),
+        ),
+      );
     }
 
     // Resolusi warna kategori & tag
@@ -402,6 +431,7 @@ class ConcertModel {
       iconColor: iconCol,
       ticketTiers: tiers,
       gates: parsedGates,
+      gateCategories: parsedGateCategories,
       status: (json['status'] as String?) ?? 'published',
       totalCapacity: (json['total_capacity'] as num?)?.toInt() ?? 0,
       likesCount: (json['likes_count'] is num)
@@ -409,6 +439,8 @@ class ConcertModel {
           : (int.tryParse(json['likes_count']?.toString() ?? '0') ?? 0),
       producerId: json['producer_id'] as String?,
       producerName: (json['producer_name'] ?? json['producerName']) as String?,
+      venueLatitude: (json['venue_latitude'] as num?)?.toDouble(),
+      venueLongitude: (json['venue_longitude'] as num?)?.toDouble(),
       producerAvatarUrl: (json['producer_avatar_url'] ??
               json['producerAvatarUrl'] ??
               json['producer_avatar']) as String?,
@@ -430,6 +462,7 @@ class ConcertModel {
       'category': category,
       'tag': tag,
       'gates': gates,
+      'gate_categories': gateCategories,
       'banner_image_url': bannerImageUrl,
       'logo_image_url': logoImageUrl,
       'status': status,
@@ -437,6 +470,8 @@ class ConcertModel {
       'likes_count': likesCount,
       if (producerId != null) 'producer_id': producerId,
       if (producerName != null) 'producer_name': producerName,
+      if (venueLatitude != null) 'venue_latitude': venueLatitude,
+      if (venueLongitude != null) 'venue_longitude': venueLongitude,
       if (producerAvatarUrl != null) 'producer_avatar_url': producerAvatarUrl,
       'description': description,
       'highlights': highlights,

@@ -2146,6 +2146,7 @@ class PromoterDataService {
               .reduce((a, b) => a < b ? a : b)
           : 0,
       'gates': finalConcert.gates,
+      'gate_categories': finalConcert.gateCategories,
       'ticket_tiers': finalConcert.tiers
           .map((t) => t.toJson(concertId: finalConcert.id))
           .toList(),

@@ -208,6 +208,8 @@ class PromoterConcertItem {
   final String likesCount;
   final List<PromoterTicketTier> tiers;
   final List<String> gates;
+  final Map<String, List<String>> gateCategories;
+  final String genre;
 
   // Cancellation and Refund fields
   final ConcertCancellationStatus cancellationStatus;
@@ -250,6 +252,8 @@ class PromoterConcertItem {
     this.likesCount = '0',
     this.tiers = const [],
     this.gates = const [],
+    this.gateCategories = const {},
+    this.genre = 'Pop',
     this.cancellationStatus = ConcertCancellationStatus.none,
     this.cancellationCategory = 'Perizinan',
     this.cancellationReason = '',
@@ -303,6 +307,21 @@ class PromoterConcertItem {
       return (numPart * 1000).round();
     }
     return int.tryParse(cleaned.replaceAll('.', '').replaceAll(',', '')) ?? 0;
+  }
+
+  static Map<String, List<String>> _parseGateCategories(dynamic raw) {
+    if (raw is Map) {
+      return raw.map(
+        (key, value) => MapEntry(
+          key.toString(),
+          (value as List? ?? const [])
+              .map((e) => e.toString())
+              .where((e) => e.trim().isNotEmpty)
+              .toList(),
+        ),
+      );
+    }
+    return const {};
   }
 
   static String formatLikes(int count) {
@@ -394,6 +413,8 @@ class PromoterConcertItem {
     String? likesCount,
     List<PromoterTicketTier>? tiers,
     List<String>? gates,
+    Map<String, List<String>>? gateCategories,
+    String? genre,
     ConcertCancellationStatus? cancellationStatus,
     String? cancellationCategory,
     String? cancellationReason,
@@ -435,6 +456,8 @@ class PromoterConcertItem {
       likesCount: likesCount ?? this.likesCount,
       tiers: tiers ?? this.tiers,
       gates: gates ?? this.gates,
+      gateCategories: gateCategories ?? this.gateCategories,
+      genre: genre ?? this.genre,
       cancellationStatus: cancellationStatus ?? this.cancellationStatus,
       cancellationCategory: cancellationCategory ?? this.cancellationCategory,
       cancellationReason: cancellationReason ?? this.cancellationReason,
@@ -595,11 +618,15 @@ class PromoterConcertItem {
       cancellationApprovalDate: json['cancellation_approval_date']?.toString() ?? '20 Okt 2026, 09:15',
       likesCount: json['likes_count']?.toString() ?? '0',
       tiers: tiersList,
+      genre: json['category']?.toString() ??
+          json['genre']?.toString() ??
+          'Pop',
       gates: (json['gates'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .where((e) => e.trim().isNotEmpty)
               .toList() ??
           const [],
+      gateCategories: _parseGateCategories(json['gate_categories']),
       ticketsSold: (json['tickets_sold'] as num?)?.toInt() ?? 0,
       isCompleted: (json['is_completed'] as bool?) ?? false,
       grossRevenue: (json['gross_revenue'] as num?)?.toInt() ?? 0,
@@ -661,6 +688,8 @@ class PromoterConcertItem {
         'producer_avatar_url': producerAvatarUrl.trim(),
       'title': title,
       'subtitle': dateAndVenue,
+      'category': genre.trim().isEmpty ? 'Pop' : genre.trim(),
+      'gate_categories': gateCategories,
       'date': date,
       'time': time,
       'venue': venueName,

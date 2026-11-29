@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -6,6 +8,8 @@ import 'core/app_colors.dart';
 import 'screens/admin/admin_shell.dart';
 import 'screens/gate_crew/gate_crew_main_screen.dart';
 import 'screens/splash_screen.dart';
+import 'services/app_update_service.dart';
+import 'services/app_update_service_android.dart';
 import 'services/data_service.dart';
 import 'services/network_status_service.dart';
 import 'services/notification_service.dart';
@@ -39,6 +43,10 @@ void main() async {
   }
 
   await NotificationService().initialize();
+
+  // Siapkan kanal pemasangan APK untuk pembaruan dari GitHub Release.
+  configureAppUpdateAndroidInstaller();
+  unawaited(AppUpdateService().checkOnStart());
 
   // Tampilkan status bar atas dan navigasi sistem secara normal (edge-to-edge)
   SystemChrome.setEnabledSystemUIMode(

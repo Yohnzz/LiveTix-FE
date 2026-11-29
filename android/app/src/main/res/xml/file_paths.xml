@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-cache-path name="update_apk" path="livetix_updates/" />
+    <cache-path name="update_apk_internal" path="livetix_updates/" />
+</paths>

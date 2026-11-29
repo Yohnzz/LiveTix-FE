@@ -41,6 +41,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
   late final TextEditingController _nameController;
   late final TextEditingController _dateTimeController;
   late final TextEditingController _descriptionController;
+  late String _genre;
   late String _posterFileName;
   String? _posterDataUrl;
   late String _squareLogoFileName;
@@ -70,6 +71,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
   // Step 4 State: Pemilihan Gate Crew & Daftar Gate
   Map<String, String> _selectedCrewWithGate = {};
   List<String> _gates = [];
+  Map<String, List<String>> _gateCategories = {};
 
   bool get _isEditMode => widget.editingConcert != null;
 
@@ -106,6 +108,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
         text: cleanDate.isNotEmpty ? '$cleanDate - $timeStr' : dateStr,
       );
       _descriptionController = TextEditingController(text: editing.description);
+      _genre = editing.genre.trim().isEmpty ? 'Pop' : editing.genre;
       _posterFileName = editing.posterFileName;
       _posterDataUrl = editing.posterDataUrl;
       _squareLogoFileName = editing.squareLogoFileName;
@@ -122,6 +125,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       _venuePlaceId = editing.venuePlaceId;
       _ticketTiers = List<PromoterTicketTier>.from(editing.tiers);
       _gates = List<String>.from(editing.gates);
+      _gateCategories = Map<String, List<String>>.from(editing.gateCategories);
       if (widget.savedCrewAssignments != null &&
           widget.savedCrewAssignments!.isNotEmpty) {
         _selectedCrewWithGate =
@@ -131,6 +135,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       _nameController = TextEditingController();
       _dateTimeController = TextEditingController();
       _descriptionController = TextEditingController();
+      _genre = 'Pop';
       _posterFileName = '';
       _posterDataUrl = null;
       _squareLogoFileName = '';
@@ -146,6 +151,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       _venuePlaceId = null;
       _ticketTiers = [];
       _gates = [];
+      _gateCategories = {};
     }
 
     _nameController.addListener(_onFormFieldChanged);
@@ -248,6 +254,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       venueLongitude: _venueLongitude,
       venuePlaceId: _venuePlaceId,
       description: _descriptionController.text.trim(),
+      genre: _genre,
       posterFileName: _posterFileName,
       squareLogoFileName: _squareLogoFileName,
       posterDataUrl: _posterDataUrl,
@@ -261,6 +268,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       gates: _gates.isNotEmpty
           ? _gates
           : _selectedCrewWithGate.values.toSet().toList(),
+      gateCategories: _gateCategories,
       cancellationStatus: ConcertCancellationStatus.none,
       cancellationCategory: '',
       cancellationReason: '',
@@ -622,6 +630,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
         venuePlaceId: _venuePlaceId ?? original.venuePlaceId,
         clearVenuePlaceId: _venuePlaceId == null,
         description: _descriptionController.text.trim(),
+        genre: _genre,
         posterFileName: _posterFileName.isNotEmpty
             ? _posterFileName
             : original.posterFileName,
@@ -636,6 +645,10 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
         shortMessages: _shortMessages,
         status: ConcertStatus.menunggu,
         tiers: _ticketTiers.isNotEmpty ? _ticketTiers : original.tiers,
+        gates: _gates.isNotEmpty ? _gates : original.gates,
+        gateCategories: _gateCategories.isNotEmpty
+            ? _gateCategories
+            : original.gateCategories,
       );
 
       final updateResult = await service.updateConcert(
@@ -736,6 +749,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       venueLongitude: _venueLongitude,
       venuePlaceId: _venuePlaceId,
       description: _descriptionController.text.trim(),
+      genre: _genre,
       posterFileName:
           _posterFileName.isNotEmpty ? _posterFileName : 'poster_konser.png',
       posterDataUrl: _posterDataUrl,
@@ -749,6 +763,7 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       likesCount: '0',
       tiers: _ticketTiers,
       gates: assignedGates,
+      gateCategories: _gateCategories,
     );
 
     final saveResult = await service.addConcert(newConcert);
@@ -811,6 +826,11 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
           nameController: _nameController,
           dateTimeController: _dateTimeController,
           descriptionController: _descriptionController,
+          initialGenre: _genre,
+          onGenreChanged: (value) {
+            setState(() => _genre = value);
+            _saveDraftLocally();
+          },
           posterFileName: _posterFileName,
           posterDataUrl: _posterDataUrl,
           squareLogoFileName: _squareLogoFileName,
@@ -868,6 +888,12 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
         activeScreen = Step4SelectGateCrewScreen(
           selectedCrewWithGate: _selectedCrewWithGate,
           initialGates: _gates,
+          availableCategories: _ticketTiers.map((t) => t.name).toList(),
+          initialGateCategories: _gateCategories,
+          onGateCategoriesChanged: (updated) {
+            setState(() => _gateCategories = updated);
+            _saveDraftLocally();
+          },
           onGatesChanged: (gates) {
             setState(() => _gates = gates);
             _saveDraftLocally();

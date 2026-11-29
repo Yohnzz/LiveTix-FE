@@ -10,8 +10,10 @@ import '../screens/gate_crew/gate_crew_main_screen.dart';
 import '../screens/auth/google_verification_screen.dart';
 import '../screens/auth/user_verification_screen.dart';
 import '../screens/auth/account_blocked_screen.dart';
+import '../services/app_update_service.dart';
 import '../services/data_service.dart';
 import '../services/google_auth_service.dart';
+import '../widgets/app_update_dialog.dart';
 
 /// Layar pembuka (Splash Screen) LiveTix dengan desain modern, visual logo & tipografi menawan,
 /// serta transisi halus ke dasbor role (Admin, Produser, User) atau mode Tamu (Guest).
@@ -83,6 +85,10 @@ class _SplashScreenState extends State<SplashScreen>
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     }
 
+    final updateState = AppUpdateService().state.value;
+    final hasUpdate = updateState.status == AppUpdateStatus.available &&
+        updateState.release != null;
+
     final user = DataService().currentUserNotifier.value;
     final blocked = DataService().blockedAccountNotifier.value;
     Widget targetScreen;
@@ -138,7 +144,13 @@ class _SplashScreenState extends State<SplashScreen>
         },
         transitionDuration: const Duration(milliseconds: 450),
       ),
-    );
+    ).then((_) {
+      // Tampilkan dialog update SETELAH splash selesai dan halaman tujuan siap,
+      // bukan di tengah-tengah animasi splash.
+      if (hasUpdate && mounted) {
+        AppUpdateDialog.show(context, release: updateState.release!);
+      }
+    });
   }
 
   @override
