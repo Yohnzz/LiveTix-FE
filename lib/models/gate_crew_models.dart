@@ -11,7 +11,7 @@ class GateCrewAssignmentModel {
     required this.concertId,
     required this.concertTitle,
     required this.venue,
-    this.gateName = 'Gate A',
+    required this.gateName,
     required this.assignedAt,
   });
 
@@ -23,7 +23,7 @@ class GateCrewAssignmentModel {
           json['concertTitle'] ??
           '-') as String,
       venue: (json['venue'] ?? 'Stadion Gajayana, Malang') as String,
-      gateName: (json['gate_name'] ?? json['gateName'] ?? 'Gate A') as String,
+      gateName: (json['gate_name'] ?? json['gateName']) as String,
       assignedAt: DateTime.tryParse(json['assigned_at'] as String? ?? '') ??
           DateTime.now(),
     );
