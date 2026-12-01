@@ -2221,6 +2221,11 @@ class DataService {
         validUserId: currentUser?.id,
         gateName: allocatedGate,
       );
+      unawaited(NotificationService().sendPaymentSuccessNotification(
+        orderId: order.orderId,
+        concertTitle: order.concert.title,
+        amount: order.totalAmount,
+      ));
       return updatedTicket;
     }
 
@@ -2276,6 +2281,11 @@ class DataService {
       validUserId: currentUser?.id,
       gateName: allocatedGate,
     );
+    unawaited(NotificationService().sendPaymentSuccessNotification(
+      orderId: order.orderId,
+      concertTitle: order.concert.title,
+      amount: order.totalAmount,
+    ));
     return newTicket;
   }
 
