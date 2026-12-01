@@ -306,9 +306,10 @@ class _HomeScreenState extends State<HomeScreen> {
           userInitials: widget.isGuest
               ? 'G'
               : (currentUser?.initials ?? widget.userInitials),
-          onLogout: () {
-            _dataService.logout();
-            Navigator.pushReplacement(
+          onLogout: () async {
+            await _dataService.logout();
+            if (!mounted) return;
+            Navigator.pushAndRemoveUntil(
               context,
               MaterialPageRoute(
                 builder: (_) => const HomeScreen(
@@ -317,6 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   userInitials: 'G',
                 ),
               ),
+              (route) => false,
             );
           },
         );

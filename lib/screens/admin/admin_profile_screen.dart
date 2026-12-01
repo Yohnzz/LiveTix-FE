@@ -3,6 +3,7 @@ import '../../models/approval_models.dart';
 import '../../services/admin_service.dart';
 import '../../services/customer_service_service.dart';
 import '../../services/data_service.dart';
+import '../../widgets/app_update_dialog.dart';
 import '../home/home_screen.dart';
 import '../promoter/producer_customer_service_screen.dart';
 import 'admin_notification_screen.dart';
@@ -50,9 +51,10 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
     );
     if (confirmed != true || !context.mounted) return;
 
-    DataService().logout();
     AdminService().reset();
     AdminNavigation.reset();
+    await DataService().logout();
+    if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const HomeScreen(isGuest: true)),
       (route) => false,
@@ -389,6 +391,38 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                                 ),
                               );
                             },
+                          ),
+                          Divider(height: 1, color: border),
+
+                          // Menu 5: Cek Pembaruan & Versi Aplikasi
+                          AppVersionBuilder(
+                            builder: (context, version, isChecking) =>
+                                _ProfileMenuRow(
+                              icon: Icons.system_update_rounded,
+                              iconBgColor: AdminColors.infoBgOf(context),
+                              iconColor: AdminColors.infoOf(context),
+                              title: 'Cek Pembaruan Aplikasi',
+                              subtitle: isChecking
+                                  ? 'Memeriksa pembaruan...'
+                                  : (version.isNotEmpty
+                                      ? 'Versi terpasang: v$version'
+                                      : 'Memuat versi aplikasi...'),
+                              trailing: isChecking
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: textSec,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: textSec,
+                                      size: 20,
+                                    ),
+                              onTap: () => AppUpdateDialog.checkAndShow(context),
+                            ),
                           ),
                         ],
                       ),

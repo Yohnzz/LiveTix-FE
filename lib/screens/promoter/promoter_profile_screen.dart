@@ -7,6 +7,7 @@ import '../../services/google_auth_service.dart';
 import '../../services/promoter_data_service.dart';
 import '../../utils/file_picker_helper.dart';
 import '../../utils/photo_picker.dart';
+import '../../widgets/app_update_dialog.dart';
 import '../home/home_screen.dart';
 import 'producer_customer_service_screen.dart';
 import 'promoter_withdrawal_history_screen.dart';
@@ -652,6 +653,27 @@ class _PromoterProfileScreenState extends State<PromoterProfileScreen> {
                             ),
                           );
                         },
+                      ),
+
+                      const SizedBox(height: 10),
+
+                      // Cek Pembaruan & Versi Aplikasi
+                      AppVersionBuilder(
+                        builder: (context, version, isChecking) =>
+                            _buildMenuItem(
+                          icon: Icons.system_update_rounded,
+                          title: 'Cek Pembaruan Aplikasi',
+                          subtitle: isChecking
+                              ? 'Memeriksa pembaruan...'
+                              : (version.isNotEmpty
+                                  ? 'Versi terpasang: v$version'
+                                  : 'Memuat versi aplikasi...'),
+                          cardBg: cardBg,
+                          cardBorder: cardBorder,
+                          textColor: textColor,
+                          subtextColor: subtextColor,
+                          onTap: () => AppUpdateDialog.checkAndShow(context),
+                        ),
                       ),
 
                       const SizedBox(height: 10),
@@ -1530,10 +1552,11 @@ class _PromoterProfileScreenState extends State<PromoterProfileScreen> {
           ),
         ],
       ),
-    ).then((confirmed) {
+    ).then((confirmed) async {
       if (confirmed == true && context.mounted) {
         PromoterDataService().lockPinSession();
-        DataService().logout();
+        await DataService().logout();
+        if (!context.mounted) return;
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const HomeScreen(isGuest: true)),
           (route) => false,

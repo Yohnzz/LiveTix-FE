@@ -8,6 +8,7 @@ import '../../services/data_service.dart';
 import '../../services/gate_crew_service.dart';
 import '../../services/promoter_data_service.dart';
 import '../../utils/file_picker_helper.dart';
+import '../../widgets/app_update_dialog.dart';
 import '../../widgets/notification_bell_button.dart';
 import '../auth/login_screen.dart';
 import '../promoter/producer_customer_service_screen.dart';
@@ -737,6 +738,90 @@ class _GateCrewMainScreenState extends State<GateCrewMainScreen>
                       ),
                     ),
                   ),
+                  const Divider(height: 24, color: Color(0xFFE2E8F0)),
+                  AppVersionBuilder(
+                    builder: (context, version, isChecking) => Material(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        onTap: () => AppUpdateDialog.checkAndShow(context),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE0F2FE),
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: const Icon(
+                                  Icons.system_update_rounded,
+                                  size: 18,
+                                  color: Color(0xFF0284C7),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Text(
+                                      'Cek Pembaruan Aplikasi',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                    Text(
+                                      isChecking
+                                          ? 'Memeriksa pembaruan...'
+                                          : (version.isNotEmpty
+                                              ? 'Versi terpasang: v$version'
+                                              : 'Memuat versi aplikasi...'),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFF475569),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (isChecking)
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFF0284C7),
+                                  ),
+                                )
+                              else
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: Color(0xFF64748B),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -814,7 +899,8 @@ class _GateCrewMainScreenState extends State<GateCrewMainScreen>
     );
 
     if (confirm == true && mounted) {
-      DataService().logout();
+      await DataService().logout();
+      if (!mounted) return;
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => const LoginScreen()),

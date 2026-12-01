@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/app_notification_model.dart';
-import '../../models/ticket_order_model.dart';
-import '../../screens/refund/cancelled_ticket_detail_screen.dart';
-import '../../services/data_service.dart';
+import '../../services/notification_navigation.dart';
 import '../../services/notification_service.dart';
 
 class NotificationCenterScreen extends StatelessWidget {
@@ -103,98 +101,10 @@ Future<void> _handleNotificationTap(
         SnackBar(content: Text('Gagal memperbarui notifikasi: $error')),
       );
     }
-    return;
   }
 
-  // Redirect berdasarkan targetKind dan targetId
-  if (notification.targetId == null || notification.targetId!.isEmpty) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Notifikasi tidak memiliki target')),
-      );
-    }
-    return;
-  }
-
-  // Handle different notification types based on targetKind
-  if (notification.targetKind == 'concert') {
-    // Notifikasi konser baru - arahkan ke detail konser
-    if (!context.mounted) return;
-    // TODO: Implementasikan redirect ke ConcertDetailScreen
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fitur detail konser akan segera tersedia')),
-      );
-    }
-    return;
-  }
-
-  if (notification.targetKind == 'ticket') {
-    // Notifikasi terkait tiket
-    if (notification.action == 'payment_expired') {
-      // Pembayaran kedaluwarsa - arahkan ke halaman pembayaran
-      if (!context.mounted) return;
-      // TODO: Implementasikan redirect ke pembayaran gagal screen
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Fitur pembayaran akan segera tersedia')),
-        );
-      }
-      return;
-    }
-
-    if (notification.action == 'request_refund') {
-      // Permintaan refund - arahkan ke detail tiket refund
-      final tickets = await _fetchTicketsIfNeeded(context);
-      final ticketIndex =
-          tickets.indexWhere((ticket) => ticket.id == notification.targetId);
-      if (ticketIndex < 0 || !context.mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => CancelledTicketDetailScreen(ticket: tickets[ticketIndex]),
-        ),
-      );
-      return;
-    }
-
-    // Notifikasi tiket lainnya - arahkan ke detail tiket
-    final tickets = await _fetchTicketsIfNeeded(context);
-    final ticketIndex =
-        tickets.indexWhere((ticket) => ticket.id == notification.targetId);
-    if (ticketIndex < 0 || !context.mounted) return;
-    // TODO: Implementasikan redirect ke detail tiket aktif
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fitur detail tiket akan segera tersedia')),
-      );
-    }
-    return;
-  }
-
-  if (notification.targetKind == 'producer') {
-    // Notifikasi produsen - arahkan ke detail produsen
-    if (!context.mounted) return;
-    // TODO: Implementasikan redirect ke detail produsen
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fitur detail produsen akan segera tersedia')),
-      );
-    }
-    return;
-  }
-
-  // Fallback: tampilkan snack bar dan tidak redirect
-  if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Aksi notifikasi tidak didukung')),
-    );
-  }
-}
-
-Future<List<UserTicketModel>> _fetchTicketsIfNeeded(BuildContext context) async {
-  if (!context.mounted) return [];
-  await DataService().fetchUserTicketsFromSupabase();
-  return DataService().userTicketsNotifier.value;
+  if (!context.mounted) return;
+  await NotificationNavigation.handle(context, notification);
 }
 
 class _NotificationCard extends StatelessWidget {

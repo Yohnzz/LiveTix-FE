@@ -100,6 +100,7 @@ class LiveTixApp extends StatelessWidget {
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: overlayStyle,
           child: MaterialApp(
+            navigatorKey: NotificationService.navigatorKey,
             title: 'LiveTix',
             debugShowCheckedModeBanner: false,
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,

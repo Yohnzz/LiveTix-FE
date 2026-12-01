@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../models/ticket_order_model.dart';
 import '../../models/user_model.dart';
-import '../../services/app_update_service.dart';
 import '../../services/data_service.dart';
 import '../../services/google_auth_service.dart';
 import '../../services/notification_service.dart';
@@ -84,21 +83,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _checkForUpdate() async {
-    final release = await AppUpdateService().check();
-    if (!mounted) return;
-    if (release == null) {
-      final message = AppUpdateService().state.value.message;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message ?? 'Tidak ada pembaruan tersedia.'),
-          backgroundColor: message == null
-              ? const Color(0xFF039855)
-              : const Color(0xFFB91C1C),
-        ),
-      );
-      return;
-    }
-    AppUpdateDialog.show(context, release: release);
+    await AppUpdateDialog.checkAndShow(context);
   }
 
   void _showInfoSheet({required String title, required String body}) {
@@ -380,10 +365,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            _buildMenuItem(
-              icon: Icons.system_update_rounded,
-              title: 'Cek pembaruan aplikasi',
-              onTap: _checkForUpdate,
+            AppVersionBuilder(
+              builder: (context, version, isChecking) => _buildMenuItem(
+                icon: Icons.system_update_rounded,
+                title: 'Cek pembaruan aplikasi',
+                subtitle: isChecking
+                    ? 'Memeriksa pembaruan...'
+                    : (version.isNotEmpty
+                        ? 'Versi terpasang: v$version'
+                        : 'Memuat versi aplikasi...'),
+                trailing: isChecking
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _subtitleColor,
+                        ),
+                      )
+                    : null,
+                onTap: _checkForUpdate,
+              ),
             ),
             _buildMenuItem(
               icon: Icons.support_agent_rounded,
@@ -632,6 +634,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required IconData icon,
     required String title,
     required VoidCallback onTap,
+    String? subtitle,
+    Widget? trailing,
     Color? iconColor,
     Color? textColor,
   }) {
@@ -661,20 +665,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: textColor ?? _titleColor,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: textColor ?? _titleColor,
+                        ),
+                      ),
+                      if (subtitle != null && subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _subtitleColor,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: _subtitleColor,
-                ),
+                trailing ??
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: _subtitleColor,
+                    ),
               ],
             ),
           ),

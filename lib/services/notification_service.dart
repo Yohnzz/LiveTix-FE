@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/app_notification_model.dart';
+import 'notification_navigation.dart';
 import 'supabase_service.dart';
 
 @pragma('vm:entry-point')
@@ -42,22 +45,25 @@ class NotificationService {
   static final NotificationService _instance = NotificationService._();
   factory NotificationService() => _instance;
 
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
   static const String channelIdDefault = 'livetix_notifications';
   static const String channelNameDefault = 'Notifikasi LiveTix (Umum)';
 
-  static const String channelIdFailed = 'livetix_channel_failed';
+  static const String channelIdFailed = 'livetix_channel_failed_v2';
   static const String channelNameFailed = 'Notifikasi LiveTix (Gagal / Ditolak)';
 
-  static const String channelIdSuccess = 'livetix_channel_success';
+  static const String channelIdSuccess = 'livetix_channel_success_v2';
   static const String channelNameSuccess = 'Notifikasi LiveTix (Berhasil)';
 
-  static const String channelIdPending = 'livetix_channel_pending';
+  static const String channelIdPending = 'livetix_channel_pending_v2';
   static const String channelNamePending = 'Notifikasi LiveTix (Menunggu & Approval)';
 
-  static const String channelIdReminder = 'livetix_channel_reminder';
+  static const String channelIdReminder = 'livetix_channel_reminder_v2';
   static const String channelNameReminder = 'Notifikasi LiveTix (Pengingat Tiket)';
 
-  static const String channelIdNewConcert = 'livetix_channel_new_concert';
+  static const String channelIdNewConcert = 'livetix_channel_new_concert_v2';
   static const String channelNameNewConcert = 'Notifikasi LiveTix (Konser Baru)';
 
   // Simpan riwayat notifikasi lokal yang baru ditampilkan untuk mencegah duplikasi suara
@@ -79,6 +85,7 @@ class NotificationService {
   String? _registeredUserId;
   String? _registeredToken;
   bool _initialized = false;
+  bool _localNotificationsInitialized = false;
   bool _firebaseReady = false;
 
   Future<void> initialize() async {
@@ -100,13 +107,20 @@ class NotificationService {
       return;
     }
 
+    // Inisialisasi notifikasi lokal & channel terlebih dahulu secara independen
+    // agar tidak ikut gagal apabila Firebase/FCM bermasalah.
+    try {
+      await _initializeLocalNotifications();
+    } catch (error) {
+      debugPrint('Inisialisasi notifikasi lokal gagal: $error');
+    }
+
     try {
       await Firebase.initializeApp();
       _firebaseReady = true;
       FirebaseMessaging.onBackgroundMessage(
         firebaseMessagingBackgroundHandler,
       );
-      await _initializeLocalNotifications();
       await FirebaseMessaging.instance
           .setForegroundNotificationPresentationOptions(
         alert: false,
@@ -116,7 +130,10 @@ class NotificationService {
       _foregroundSubscription =
           FirebaseMessaging.onMessage.listen(_showForegroundNotification);
       _openedSubscription =
-          FirebaseMessaging.onMessageOpenedApp.listen((_) => load());
+          FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        unawaited(load());
+        _navigateFromRemoteMessage(message);
+      });
       final userId = _registeredUserId;
       if (userId != null) await _registerCurrentDevice(userId);
     } on FirebaseException catch (error) {
@@ -137,7 +154,12 @@ class NotificationService {
         requestSoundPermission: false,
       ),
     );
-    await _localNotifications.initialize(initializationSettings);
+    await _localNotifications.initialize(
+      initializationSettings,
+      onDidReceiveNotificationResponse: (response) {
+        _navigateFromPayload(response.payload);
+      },
+    );
 
     final channels = [
       const AndroidNotificationChannel(
@@ -189,10 +211,23 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     if (androidPlugin != null) {
+      await androidPlugin.requestNotificationsPermission();
+      // Hapus channel v1 lama agar tidak ada channel duplikat dengan suara default
+      for (final oldId in const [
+        'livetix_channel_failed',
+        'livetix_channel_success',
+        'livetix_channel_pending',
+        'livetix_channel_reminder',
+        'livetix_channel_new_concert',
+        'livetix_notifications_sound',
+      ]) {
+        await androidPlugin.deleteNotificationChannel(oldId);
+      }
       for (final ch in channels) {
         await androidPlugin.createNotificationChannel(ch);
       }
     }
+    _localNotificationsInitialized = true;
   }
 
   Future<void> _onAuthChanged(String? userId) async {
@@ -450,6 +485,9 @@ class NotificationService {
       body: body,
       category: cat,
       dedupeKey: dedupeKey,
+      targetKind: record['target_kind']?.toString(),
+      targetId: record['target_id']?.toString(),
+      rawCategory: categoryStr,
       data: record['data'] is Map
           ? Map<String, dynamic>.from(record['data'] as Map)
           : null,
@@ -658,12 +696,46 @@ class NotificationService {
     }
   }
 
+  void _navigateFromPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    final context = navigatorKey.currentContext;
+    if (context == null) return;
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map<String, dynamic>) {
+        final model = AppNotificationModel.fromJson(decoded);
+        unawaited(NotificationNavigation.handle(context, model));
+      }
+    } catch (e) {
+      debugPrint('[NotificationService] Gagal parse payload notifikasi: $e');
+    }
+  }
+
+  void _navigateFromRemoteMessage(RemoteMessage message) {
+    final context = navigatorKey.currentContext;
+    if (context == null) return;
+    final model = AppNotificationModel.fromJson({
+      'id': (message.data['id'] ?? '').toString(),
+      'title': (message.notification?.title ?? message.data['title'] ?? '').toString(),
+      'body': (message.notification?.body ?? message.data['body'] ?? '').toString(),
+      'category': (message.data['category'] ?? message.data['type'] ?? 'general').toString(),
+      'target_kind': message.data['target_kind']?.toString(),
+      'target_id': message.data['target_id']?.toString(),
+      'data': message.data,
+      'is_read': false,
+    });
+    unawaited(NotificationNavigation.handle(context, model));
+  }
+
   /// Menampilkan notifikasi lokal dengan suara sesuai kategorinya dan mencegah pemutaran ganda
   Future<void> showLocalNotification({
     required String title,
     required String body,
     LiveTixSoundCategory? category,
     String? dedupeKey,
+    String? targetKind,
+    String? targetId,
+    String? rawCategory,
     Map<String, dynamic>? data,
   }) async {
     final cat = category ??
@@ -671,9 +743,24 @@ class NotificationService {
           title: title,
           body: body,
           categoryStr:
-              data?['category']?.toString() ?? data?['type']?.toString(),
+              rawCategory ??
+              data?['category']?.toString() ??
+              data?['type']?.toString(),
           dedupeKey: dedupeKey,
         );
+
+    final encodedPayload = jsonEncode({
+      'id': '',
+      'title': title,
+      'body': body,
+      'category': rawCategory ??
+          data?['category']?.toString() ??
+          cat.name,
+      if (targetKind != null) 'target_kind': targetKind,
+      if (targetId != null) 'target_id': targetId,
+      'data': data ?? const <String, dynamic>{},
+      'is_read': false,
+    });
 
     final now = DateTime.now();
     final key = dedupeKey ?? '$title:$body';
@@ -688,16 +775,86 @@ class NotificationService {
       );
     }
 
+    if (!_localNotificationsInitialized &&
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      try {
+        await _initializeLocalNotifications();
+      } catch (e) {
+        debugPrint('[NotificationService] Lazy init lokal gagal: $e');
+      }
+    }
+
+    final notifId = now.millisecondsSinceEpoch.remainder(2147483647);
     try {
-      final notifId = now.millisecondsSinceEpoch.remainder(2147483647);
       await _localNotifications.show(
         notifId,
         title,
         body,
         _buildNotificationDetails(cat),
+        payload: encodedPayload,
       );
     } catch (e) {
-      debugPrint('[NotificationService] Gagal menampilkan notifikasi: $e');
+      debugPrint(
+        '[NotificationService] Gagal menampilkan notifikasi ($cat): $e',
+      );
+      // Fallback ke suara default jika custom sound resource belum ter-build di APK
+      if (cat != LiveTixSoundCategory.general) {
+        try {
+          await _localNotifications.show(
+            notifId,
+            title,
+            body,
+            _buildNotificationDetails(LiveTixSoundCategory.general),
+            payload: encodedPayload,
+          );
+        } catch (fallbackError) {
+          debugPrint(
+            '[NotificationService] Fallback notifikasi juga gagal: $fallbackError',
+          );
+        }
+      }
+    }
+  }
+
+  /// Menyimpan notifikasi ke tabel public.notifications dengan deduplikasi
+  /// agar tidak gagal oleh duplicate key (23505) dan hanya menulis milik user aktif.
+  Future<void> _saveNotificationToDb({
+    required String? targetUserId,
+    required String title,
+    required String body,
+    required String category,
+    required String dedupeKey,
+    String? targetKind,
+    String? targetId,
+    Map<String, dynamic> data = const {},
+  }) async {
+    if (!SupabaseService.isInitialized) return;
+    final currentUid = SupabaseService.client.auth.currentUser?.id;
+    final userId = targetUserId ?? currentUid;
+    if (userId == null || (currentUid != null && userId != currentUid)) {
+      return;
+    }
+    try {
+      await SupabaseService.client.from('notifications').upsert(
+        {
+          'user_id': userId,
+          'title': title,
+          'body': body,
+          'category': category,
+          if (targetKind != null) 'target_kind': targetKind,
+          if (targetId != null) 'target_id': targetId,
+          'dedupe_key': dedupeKey,
+          'data': data,
+          'is_read': false,
+        },
+        onConflict: 'dedupe_key',
+        ignoreDuplicates: true,
+      );
+      unawaited(load());
+    } catch (e) {
+      debugPrint('[NotificationService] Gagal mencatat notifikasi ($category): $e');
     }
   }
 
@@ -711,42 +868,31 @@ class NotificationService {
     const title = 'Pembayaran Tidak Berhasil';
     final concert = concertTitle != null ? 'tiket $concertTitle' : 'tiket Anda';
     final body = 'Pembayaran $concert gagal diproses: $reason';
+    final dedupeKey = 'order:$orderId:failed:user';
+    final payloadData = {
+      'order_id': orderId,
+      'reason': reason,
+      'concert_title': concertTitle,
+    };
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.failed,
-      dedupeKey: 'order:$orderId:failed:user',
-      data: {
-        'order_id': orderId,
-        'reason': reason,
-        'concert_title': concertTitle,
-      },
+      dedupeKey: dedupeKey,
+      data: payloadData,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'payment',
-          'target_kind': 'order',
-          'target_id': orderId,
-          'dedupe_key': 'order:$orderId:failed:user',
-          'data': {
-            'order_id': orderId,
-            'reason': reason,
-            'concert_title': concertTitle,
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint('[NotificationService] Gagal mencatat notifikasi gagal: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'payment',
+      targetKind: 'order',
+      targetId: orderId,
+      dedupeKey: dedupeKey,
+      data: payloadData,
+    );
   }
 
   /// 1. Notifikasi Gagal: Pengajuan Konser Ditolak (Suara: gagal2.mp3)
@@ -759,43 +905,31 @@ class NotificationService {
     const title = 'Pengajuan Konser Ditolak';
     final body =
         'Pengajuan konser $concertTitle tidak disetujui. Alasan: $reason';
+    final dedupeKey = 'concert:${concertId ?? concertTitle}:rejected';
+    final payloadData = {
+      'concert_id': concertId,
+      'concert_title': concertTitle,
+      'reason': reason,
+    };
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.failed,
-      dedupeKey: 'concert:${concertId ?? concertTitle}:rejected',
-      data: {
-        'concert_id': concertId,
-        'concert_title': concertTitle,
-        'reason': reason,
-      },
+      dedupeKey: dedupeKey,
+      data: payloadData,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'concert',
-          'target_kind': 'concert',
-          'target_id': concertId,
-          'dedupe_key': 'concert:${concertId ?? concertTitle}:rejected',
-          'data': {
-            'concert_id': concertId,
-            'concert_title': concertTitle,
-            'reason': reason,
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint(
-            '[NotificationService] Gagal mencatat notifikasi penolakan: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'concert',
+      targetKind: 'concert',
+      targetId: concertId,
+      dedupeKey: dedupeKey,
+      data: payloadData,
+    );
   }
 
   /// 1. Notifikasi Gagal: Akses Gate Dicabut (Suara: gagal2.mp3)
@@ -807,41 +941,29 @@ class NotificationService {
     const title = 'Akses Gate Crew Dicabut';
     final gateText = gateName != null ? 'gate $gateName untuk ' : '';
     final body = 'Penugasan Anda pada $gateText$concertTitle telah dicabut.';
+    final dedupeKey =
+        'gate-assignment-revoked:$concertTitle:${DateTime.now().minute}';
+    final payloadData = {
+      'concert_title': concertTitle,
+      'gate_name': gateName,
+    };
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.failed,
-      dedupeKey:
-          'gate-assignment-revoked:$concertTitle:${DateTime.now().minute}',
-      data: {
-        'concert_title': concertTitle,
-        'gate_name': gateName,
-      },
+      dedupeKey: dedupeKey,
+      data: payloadData,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'gate_crew',
-          'dedupe_key':
-              'gate-assignment-revoked:$concertTitle:${DateTime.now().minute}',
-          'data': {
-            'concert_title': concertTitle,
-            'gate_name': gateName,
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint(
-            '[NotificationService] Gagal mencatat notifikasi akses dicabut: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'gate_crew',
+      dedupeKey: dedupeKey,
+      data: payloadData,
+    );
   }
 
   /// 2. Notifikasi Berhasil: Pembayaran Berhasil / Tiket Terbit (Suara: pembayaranberhasil.mp3)
@@ -854,43 +976,31 @@ class NotificationService {
     const title = 'Pembayaran Berhasil';
     final body =
         'Pembayaran tiket $concertTitle berhasil diproses. E-tiket Anda telah terbit!';
+    final dedupeKey = 'order:$orderId:paid:user';
+    final payloadData = {
+      'order_id': orderId,
+      'concert_title': concertTitle,
+      'amount': amount,
+    };
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.success,
-      dedupeKey: 'order:$orderId:paid:user',
-      data: {
-        'order_id': orderId,
-        'concert_title': concertTitle,
-        'amount': amount,
-      },
+      dedupeKey: dedupeKey,
+      data: payloadData,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'ticket',
-          'target_kind': 'order',
-          'target_id': orderId,
-          'dedupe_key': 'order:$orderId:paid:user',
-          'data': {
-            'order_id': orderId,
-            'concert_title': concertTitle,
-            'amount': amount,
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint(
-            '[NotificationService] Gagal mencatat notifikasi berhasil: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'ticket',
+      targetKind: 'order',
+      targetId: orderId,
+      dedupeKey: dedupeKey,
+      data: payloadData,
+    );
   }
 
   /// 3. Notifikasi Pending: Pembayaran Menunggu / Pending (Suara: gagal.mp3)
@@ -907,44 +1017,32 @@ class NotificationService {
     const title = 'Selesaikan Pembayaran Tiket!';
     final body =
         'Pesanan tiket $concertTitle masih menunggu pembayaran. Selesaikan sebelum batas waktu berakhir ($minsText).';
+    final dedupeKey = 'order:$orderId:pending:user';
+    final payloadData = {
+      'order_id': orderId,
+      'concert_title': concertTitle,
+      'amount': amount,
+      'expires_at': expiresAt.toIso8601String(),
+    };
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.pending,
-      dedupeKey: 'order:$orderId:pending:user',
-      data: {
-        'order_id': orderId,
-        'concert_title': concertTitle,
-        'amount': amount,
-        'expires_at': expiresAt.toIso8601String(),
-      },
+      dedupeKey: dedupeKey,
+      data: payloadData,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'payment',
-          'target_kind': 'order',
-          'target_id': orderId,
-          'dedupe_key': 'order:$orderId:pending:user',
-          'data': {
-            'order_id': orderId,
-            'concert_title': concertTitle,
-            'amount': amount,
-            'expires_at': expiresAt.toIso8601String(),
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint('Gagal mencatat notifikasi pending payment ke database: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'payment',
+      targetKind: 'order',
+      targetId: orderId,
+      dedupeKey: dedupeKey,
+      data: payloadData,
+    );
   }
 
   /// 3. Notifikasi Approval: Konser disetujui, Akun produser/crewgate disetujui (Suara: gagal.mp3)
@@ -953,30 +1051,23 @@ class NotificationService {
     required String message,
     String? targetUserId,
   }) async {
+    final dedupeKey = 'approval:${title.hashCode}:${DateTime.now().minute}';
+
     await showLocalNotification(
       title: title,
       body: message,
       category: LiveTixSoundCategory.pending,
-      dedupeKey: 'approval:${title.hashCode}:${DateTime.now().minute}',
+      dedupeKey: dedupeKey,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': message,
-          'category': 'approval',
-          'dedupe_key': 'approval:${title.hashCode}:${DateTime.now().minute}',
-          'data': {'message': message},
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint('[NotificationService] Gagal mencatat approval: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: message,
+      category: 'approval',
+      dedupeKey: dedupeKey,
+      data: {'message': message},
+    );
   }
 
   /// 4. Notifikasi Pengingat: Pengingat tiket hangus / konser (Suara: pengingat_konser.mp3)
@@ -988,42 +1079,31 @@ class NotificationService {
     const title = 'Tiket Telah Hangus';
     final body =
         'Tiket ${ticketCode ?? ''} untuk $concertTitle telah melewati batas waktu penggunaan.';
+    final dedupeKey = 'ticket-expired:${ticketCode ?? concertTitle}';
+    final payloadData = {
+      'concert_title': concertTitle,
+      'ticket_code': ticketCode,
+    };
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.reminder,
-      dedupeKey: 'ticket-expired:${ticketCode ?? concertTitle}',
-      data: {
-        'concert_title': concertTitle,
-        'ticket_code': ticketCode,
-      },
+      dedupeKey: dedupeKey,
+      data: payloadData,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'ticket',
-          'dedupe_key': 'ticket-expired:${ticketCode ?? concertTitle}',
-          'data': {
-            'concert_title': concertTitle,
-            'ticket_code': ticketCode,
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint(
-            '[NotificationService] Gagal mencatat notifikasi tiket hangus: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'ticket',
+      dedupeKey: dedupeKey,
+      data: payloadData,
+    );
   }
 
-  /// 5. Notifikasi Konser Baru: Konser baru tertambah di aplikasi (Suara: livetix.ogg / livetix.mp3)
+  /// 5. Notifikasi Konser Baru: Konser baru tertambah di aplikasi (Suara: livetix.mp3)
   Future<void> sendNewConcertNotification({
     required String concertTitle,
     String? concertId,
@@ -1031,40 +1111,30 @@ class NotificationService {
   }) async {
     const title = 'Konser Baru Tersedia';
     final body = 'Tersedia konser baru: $concertTitle';
+    final dedupeKey = 'new_concert:${concertId ?? concertTitle}';
+    final payloadData = {
+      'concert_title': concertTitle,
+      'concert_id': concertId,
+    };
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.newConcert,
-      dedupeKey: 'new_concert:${concertId ?? concertTitle}',
-      data: {
-        'concert_title': concertTitle,
-        'concert_id': concertId,
-      },
+      dedupeKey: dedupeKey,
+      data: payloadData,
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'concert',
-          'target_kind': 'concert',
-          'target_id': concertId,
-          'dedupe_key': 'new_concert:${concertId ?? concertTitle}',
-          'data': {
-            'concert_title': concertTitle,
-            'concert_id': concertId,
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint('Gagal mencatat notifikasi konser baru ke database: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'concert',
+      targetKind: 'concert',
+      targetId: concertId,
+      dedupeKey: dedupeKey,
+      data: payloadData,
+    );
   }
 
   /// Notifikasi Customer Service
@@ -1074,32 +1144,23 @@ class NotificationService {
   }) async {
     const title = 'Notifikasi Customer Service';
     final body = message;
+    final dedupeKey = 'cs:${DateTime.now().millisecondsSinceEpoch}';
 
     await showLocalNotification(
       title: title,
       body: body,
       category: LiveTixSoundCategory.general,
+      dedupeKey: dedupeKey,
       data: {'message': message},
     );
 
-    final userId = targetUserId ?? SupabaseService.client.auth.currentUser?.id;
-    if (userId != null && SupabaseService.isInitialized) {
-      try {
-        await SupabaseService.client.from('notifications').insert({
-          'user_id': userId,
-          'title': title,
-          'body': body,
-          'category': 'support',
-          'data': {
-            'message': message,
-          },
-          'is_read': false,
-        });
-        unawaited(load());
-      } catch (e) {
-        debugPrint(
-            'Gagal mencatat notifikasi customer service ke database: $e');
-      }
-    }
+    await _saveNotificationToDb(
+      targetUserId: targetUserId,
+      title: title,
+      body: body,
+      category: 'support',
+      dedupeKey: dedupeKey,
+      data: {'message': message},
+    );
   }
 }

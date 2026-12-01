@@ -269,6 +269,7 @@ class DataService {
   DateTime? _lastTicketFetchAt;
   Future<void>? _ongoingRestoreSession;
   DateTime? _lastSessionRestoreAt;
+  int _sessionEpoch = 0;
   bool _pendingConcertForceRefresh = false;
   final Map<String, Future<ConcertModel?>> _ongoingConcertByIdFetches = {};
 
@@ -1034,6 +1035,7 @@ class DataService {
   }
 
   Future<void> _doRestoreSupabaseSession() async {
+    final epoch = _sessionEpoch;
     // 1. Cek penyimpanan lokal disk terlebih dahulu agar instan saat cold/hot start
     final cached = LocalStorage.getString(LocalStorage.savedUserKey);
     if (cached != null && cached.isNotEmpty) {
@@ -1047,6 +1049,7 @@ class DataService {
     _lastSessionRestoreAt = DateTime.now();
     await fetchConcertsFromSupabase();
     await fetchUserTicketsFromSupabase();
+    if (epoch != _sessionEpoch) return;
     try {
       final authUser = SupabaseService.client.auth.currentUser;
       if (authUser == null) {
@@ -1171,6 +1174,7 @@ class DataService {
         return;
       }
 
+      if (epoch != _sessionEpoch) return;
       currentUserNotifier.value = user;
       LocalStorage.setString(
         LocalStorage.savedUserKey,
@@ -1985,6 +1989,8 @@ class DataService {
 
   /// Logout akun pengguna dan reset state ke mode Guest
   Future<void> logout() async {
+    _sessionEpoch++;
+    _ongoingRestoreSession = null;
     _lastSessionRestoreAt = null;
     for (final t in _likeDebounceTimers.values) {
       t.cancel();
@@ -2002,7 +2008,12 @@ class DataService {
     LocalStorage.remove('livetix_saved_user_tickets');
     LocalStorage.remove('livetix_saved_refund_account');
     LocalStorage.remove('livetix_favorite_ids');
-    await NotificationService().unregisterCurrentDevice();
+    // Lepas token FCM dengan batas waktu singkat agar tidak memblokir penghapusan sesi Auth
+    try {
+      await NotificationService()
+          .unregisterCurrentDevice()
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
     if (SupabaseService.isInitialized) {
       try {
         await SupabaseService.client.auth.signOut(scope: SignOutScope.local);

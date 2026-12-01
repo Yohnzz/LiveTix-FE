@@ -54,12 +54,20 @@ class AppUpdateService {
 
   bool _checkedOnStart = false;
   String? _downloadedPath;
+  String? _cachedVersion;
 
   bool get isAndroid => !kIsWeb && Platform.isAndroid;
 
   Future<String> currentVersion() async {
+    if (_cachedVersion != null && _cachedVersion!.isNotEmpty) {
+      return _cachedVersion!;
+    }
     try {
       final info = await PackageInfo.fromPlatform();
+      _cachedVersion = info.version;
+      if (state.value.currentVersion.isEmpty) {
+        state.value = state.value.copyWith(currentVersion: info.version);
+      }
       return info.version;
     } catch (_) {
       return '1.0.0';

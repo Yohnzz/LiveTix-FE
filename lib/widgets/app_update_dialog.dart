@@ -21,6 +21,49 @@ class AppUpdateDialog extends StatefulWidget {
     );
   }
 
+  /// Mengecek pembaruan dari GitHub Releases dan menampilkan dialog update
+  /// atau pesan status (sudah terbaru / gagal terhubung) ke pengguna.
+  static Future<void> checkAndShow(BuildContext context) async {
+    final service = AppUpdateService();
+    if (service.state.value.status == AppUpdateStatus.checking) return;
+
+    if (!service.isAndroid) {
+      final ver = await service.currentVersion();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Versi terpasang: v$ver. Pembaruan otomatis hanya tersedia di Android.',
+            ),
+          ),
+        );
+      return;
+    }
+
+    final release = await service.check();
+    if (!context.mounted) return;
+    if (release == null) {
+      final status = service.state.value.status;
+      final message = service.state.value.message;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              message ?? 'Aplikasi sudah menggunakan versi terbaru.',
+            ),
+            backgroundColor: status == AppUpdateStatus.upToDate
+                ? const Color(0xFF039855)
+                : const Color(0xFFB91C1C),
+          ),
+        );
+      return;
+    }
+    await show(context, release: release);
+  }
+
   @override
   State<AppUpdateDialog> createState() => _AppUpdateDialogState();
 }
@@ -178,6 +221,49 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
               ),
           ],
         );
+      },
+    );
+  }
+}
+
+/// Menyediakan informasi versi aplikasi terpasang dan status pengecekan pembaruan
+/// untuk dipakai ulang di menu profil seluruh role.
+class AppVersionBuilder extends StatefulWidget {
+  final Widget Function(BuildContext context, String version, bool isChecking)
+      builder;
+
+  const AppVersionBuilder({super.key, required this.builder});
+
+  @override
+  State<AppVersionBuilder> createState() => _AppVersionBuilderState();
+}
+
+class _AppVersionBuilderState extends State<AppVersionBuilder> {
+  final AppUpdateService _service = AppUpdateService();
+  String _version = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    final ver = await _service.currentVersion();
+    if (mounted) {
+      setState(() => _version = ver);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AppUpdateState>(
+      valueListenable: _service.state,
+      builder: (context, state, _) {
+        final version =
+            _version.isNotEmpty ? _version : state.currentVersion;
+        final isChecking = state.status == AppUpdateStatus.checking;
+        return widget.builder(context, version, isChecking);
       },
     );
   }
