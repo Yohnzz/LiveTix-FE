@@ -85,7 +85,7 @@ class _PromoterMainScreenState extends State<PromoterMainScreen> {
       PromoterConcertListScreen(
         onAddConcertPressed: _openAddConcert,
       ),
-      const PromoterTeamScreen(),
+      PromoterTeamScreen(isActive: _currentIndex == 2),
       const PromoterFinanceScreen(),
       const PromoterProfileScreen(),
     ];

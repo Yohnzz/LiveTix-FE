@@ -87,6 +87,7 @@ class GateCrewService {
 
   final ValueNotifier<List<GateCrewMemberModel>> teamCrewNotifier =
       ValueNotifier<List<GateCrewMemberModel>>([]);
+  int _loadTeamEpoch = 0;
 
   /// Cache memori penghitung scan sesi lokal untuk mencegah kuota tembus
   final Map<String, int> _sessionScansUsedMap = {};
@@ -262,6 +263,7 @@ class GateCrewService {
   /// Memuat daftar Gate Crew & penugasan murni dari Supabase jika terhubung
   Future<void> loadTeam() async {
     if (!SupabaseService.isInitialized) return;
+    final int epoch = ++_loadTeamEpoch;
 
     try {
       final crewProfiles = await SupabaseService.client
@@ -408,7 +410,11 @@ class GateCrewService {
           phone: (a['phone'] ?? cached?.phone ?? '-').toString(),
           approvalStatus: cached?.approvalStatus ?? 'approved',
           defaultPassword: defaultSystemCrewPassword,
-          producerId: cached?.producerId ?? '',
+          producerId: (a['producer_id'] ??
+                  a['assigned_by'] ??
+                  cached?.producerId ??
+                  '')
+              .toString(),
           producerName: cached?.producerName ?? '',
           producerEmail: cached?.producerEmail ?? '',
           activeAssignment: assignmentByEmail[crewEmail] ??
@@ -438,6 +444,19 @@ class GateCrewService {
             .value
             .map((c) => c.id)
             .toSet();
+        if ((currentUserRole == 'produser' || currentUserRole == 'promoter') &&
+            myConcertIds.isEmpty) {
+          try {
+            final prodConcerts = await SupabaseService.client
+                .from('concerts')
+                .select('id')
+                .eq('producer_id', currentUserId);
+            for (final c in prodConcerts) {
+              final cid = (c['id'] ?? '').toString();
+              if (cid.isNotEmpty) myConcertIds.add(cid);
+            }
+          } catch (_) {}
+        }
         filteredLoaded = loaded.where((m) {
           // Gate Crew melihat dirinya sendiri (penugasannya sendiri).
           final isSelf = m.id == currentUserId ||
@@ -455,6 +474,7 @@ class GateCrewService {
         filteredLoaded = const [];
       }
 
+      if (epoch != _loadTeamEpoch) return;
       teamCrewNotifier.value = filteredLoaded;
       _persistToLocalCache(filteredLoaded);
     } catch (e) {

@@ -7,7 +7,9 @@ import '../../services/promoter_data_service.dart';
 import '../../utils/file_picker_helper.dart';
 
 class PromoterTeamScreen extends StatefulWidget {
-  const PromoterTeamScreen({super.key});
+  final bool isActive;
+
+  const PromoterTeamScreen({super.key, this.isActive = false});
 
   @override
   State<PromoterTeamScreen> createState() => _PromoterTeamScreenState();
@@ -16,6 +18,8 @@ class PromoterTeamScreen extends StatefulWidget {
 class _PromoterTeamScreenState extends State<PromoterTeamScreen> {
   String _searchQuery = '';
   String _selectedFilter = 'Semua';
+  bool _isLoading = false;
+  bool _isFetching = false;
   final List<String> _filterOptions = [
     'Semua',
     'Ditugaskan',
@@ -26,7 +30,37 @@ class _PromoterTeamScreenState extends State<PromoterTeamScreen> {
   @override
   void initState() {
     super.initState();
-    GateCrewService().loadTeam();
+    _loadTeamData(showLoader: GateCrewService().teamCrewNotifier.value.isEmpty);
+  }
+
+  @override
+  void didUpdateWidget(covariant PromoterTeamScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      _loadTeamData(
+        showLoader: GateCrewService().teamCrewNotifier.value.isEmpty,
+      );
+    }
+  }
+
+  Future<void> _loadTeamData({bool showLoader = false}) async {
+    if (_isFetching) return;
+    _isFetching = true;
+    if (showLoader && mounted) {
+      setState(() => _isLoading = true);
+    }
+    try {
+      // Pastikan daftar konser produser termuat dulu agar filter crew per konser tidak kosong.
+      if (PromoterDataService().concertsNotifier.value.isEmpty) {
+        await PromoterDataService().fetchPromoterConcertsFromSupabase();
+      }
+      await GateCrewService().loadTeam();
+    } finally {
+      _isFetching = false;
+      if (mounted && _isLoading) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   List<({String id, String title, String venue, List<String> gates})> _getAssignableConcerts() {
@@ -1045,10 +1079,8 @@ class _PromoterTeamScreenState extends State<PromoterTeamScreen> {
           ),
           body: RefreshIndicator(
             onRefresh: () async {
-              await Future.wait([
-                GateCrewService().loadTeam(),
-                PromoterDataService().refreshAllData(),
-              ]);
+              await PromoterDataService().refreshAllData();
+              await GateCrewService().loadTeam();
             },
             color: AppColors.primary,
             child: SingleChildScrollView(
@@ -1208,7 +1240,39 @@ class _PromoterTeamScreenState extends State<PromoterTeamScreen> {
                 const SizedBox(height: 16),
 
                 // Daftar Staf Gate Crew
-                if (filtered.isEmpty) ...[
+                if (filtered.isEmpty && _isLoading) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 40, horizontal: 20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: const Column(
+                      children: [
+                        SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.8,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        SizedBox(height: 12),
+                        Text(
+                          'Memuat data tim gate crew...',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13.5,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (filtered.isEmpty) ...[
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
