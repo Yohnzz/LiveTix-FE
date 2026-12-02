@@ -13,6 +13,15 @@ export '../core/account_status.dart';
 /// memakai pemetaan status yang sama dengan [AccountStatus].
 typedef ApprovalStatus = AccountStatus;
 
+/// Jangka waktu minimal Produser mengajukan konser baru sebelum acara.
+const int concertCreateLeadTimeDays = 14;
+
+/// Jangka waktu minimal Produser mengajukan perubahan (edit) konser sebelum acara.
+const int concertEditLeadTimeDays = 7;
+
+/// Batas minimal Admin menyetujui pengajuan konser sebelum acara.
+const int concertApprovalLeadTimeDays = 7;
+
 enum ApprovalKind { producer, concert, gatecrew }
 
 class ApprovalFormat {
@@ -476,6 +485,10 @@ class ConcertSubmissionModel {
     this.cancellationReviewReason,
     this.pendingEditPayload,
   });
+
+  /// TRUE bila baris ini merupakan pengajuan perubahan (edit) konser.
+  bool get isEditRequest =>
+      requestType == 'edit' || pendingEditPayload != null;
 
   factory ConcertSubmissionModel.fromJson(Map<String, dynamic> json) {
     final rawPromoter = json['promoter_profiles'];

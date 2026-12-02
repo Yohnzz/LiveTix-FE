@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/approval_models.dart';
 import '../../services/admin_service.dart';
 import '../../services/gate_crew_service.dart';
+import 'admin_producer_detail_screen.dart';
 import 'admin_user_detail_screen.dart';
 import 'widgets/admin_theme.dart';
 import 'widgets/admin_widgets.dart';
@@ -737,10 +738,18 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                           child: _UserCard(
                             user: filtered[i],
                             onTap: () {
+                              // Produser membuka detail produser (data approval:
+                              // dokumen legalitas, statistik konser, status akun),
+                              // bukan detail pengguna biasa.
+                              final isProducer =
+                                  filtered[i].role.toLowerCase() == 'produser';
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => AdminUserDetailScreen(
-                                      userId: filtered[i].id),
+                                  builder: (_) => isProducer
+                                      ? AdminProducerDetailScreen(
+                                          producerId: filtered[i].id)
+                                      : AdminUserDetailScreen(
+                                          userId: filtered[i].id),
                                 ),
                               );
                             },

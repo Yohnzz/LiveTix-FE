@@ -1639,6 +1639,9 @@ class PromoterDataService {
     final currentUser = DataService().currentUser;
     final userId = currentUser?.id ?? 'prd-006';
     final userEmail = currentUser?.email ?? 'official@javapromotor.com';
+    // Gunakan ID baris promoter_profiles yang sudah ada agar status pending
+    // menempel pada produser yang sama, bukan membuat baris duplikat.
+    final promoterRowId = promoterRowIdFor(userId);
 
     // Tambahkan ke antrean approval Admin
     final adminService = AdminService();
@@ -1650,7 +1653,7 @@ class PromoterDataService {
         responsibilityLetterNotifier.value;
 
     final changeApp = ProducerApplicationModel(
-      id: 'promoter-$userId',
+      id: promoterRowId,
       userId: userId,
       companyName: targetName,
       email: userEmail,
@@ -1706,7 +1709,7 @@ class PromoterDataService {
     if (SupabaseService.isInitialized) {
       try {
         await SupabaseService.client.from('promoter_profiles').upsert({
-          'id': 'promoter-$userId',
+          'id': promoterRowId,
           'user_id': userId,
           'company_name': promoterNameNotifier.value,
           if (pendingPromoterNameNotifier.value != null)

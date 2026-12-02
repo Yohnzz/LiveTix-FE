@@ -1076,6 +1076,21 @@ class _ConcertRow extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (AdminService()
+                            .concertApprovalBlockedReason(item.id) !=
+                        null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Batas minimum pengajuan telah lewat',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.dangerOf(context),
+                        ),
+                      ),
+                    ],
                   ],
                 ],
               ),

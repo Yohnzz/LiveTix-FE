@@ -35,8 +35,20 @@ class _AdminDeactivateUserScreenState extends State<AdminDeactivateUserScreen> {
   @override
   void initState() {
     super.initState();
-    _reasonController.addListener(() => setState(() {}));
+    _reasonController.addListener(_onReasonChanged);
     _focusNode.addListener(() => setState(() {}));
+  }
+
+  /// Batasi panjang alasan secara manual (bukan lewat `maxLength`) agar teks
+  /// yang ditempel tidak terpotong diam-diam tanpa umpan balik ke admin.
+  void _onReasonChanged() {
+    if (_reasonController.text.length > _maxLength) {
+      _reasonController.value = TextEditingValue(
+        text: _reasonController.text.substring(0, _maxLength),
+        selection: TextSelection.collapsed(offset: _maxLength),
+      );
+    }
+    setState(() {});
   }
 
   @override
@@ -560,12 +572,6 @@ class _AdminDeactivateUserScreenState extends State<AdminDeactivateUserScreen> {
             focusNode: _focusNode,
             minLines: 3,
             maxLines: 5,
-            maxLength: _maxLength,
-            buildCounter: (_,
-                    {required currentLength,
-                    required isFocused,
-                    maxLength}) =>
-                null,
             style: TextStyle(
               fontSize: 13,
               height: 1.45,
@@ -587,15 +593,31 @@ class _AdminDeactivateUserScreenState extends State<AdminDeactivateUserScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.bottomRight,
-            child: Text(
-              '$textLength/$_maxLength',
-              style: TextStyle(
-                fontSize: 12,
-                color: AdminColors.textMutedOf(context),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _isValid
+                      ? 'Alasan siap dikirim.'
+                      : 'Minimal $_minLength karakter untuk mengaktifkan tombol.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _isValid
+                        ? AdminColors.successOf(context)
+                        : AdminColors.textMutedOf(context),
+                  ),
+                ),
               ),
-            ),
+              Text(
+                '$textLength/$_maxLength',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _isValid
+                      ? AdminColors.successOf(context)
+                      : AdminColors.textMutedOf(context),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -674,12 +696,6 @@ class _AdminDeactivateUserScreenState extends State<AdminDeactivateUserScreen> {
                   focusNode: _focusNode,
                   minLines: 3,
                   maxLines: 5,
-                  maxLength: _maxLength,
-                  buildCounter: (_,
-                          {required currentLength,
-                          required isFocused,
-                          maxLength}) =>
-                      null,
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.4,
@@ -703,10 +719,14 @@ class _AdminDeactivateUserScreenState extends State<AdminDeactivateUserScreen> {
                 Align(
                   alignment: Alignment.bottomRight,
                   child: Text(
-                    '$textLength/$_maxLength',
+                    _isValid
+                        ? '$textLength/$_maxLength · Alasan siap dikirim.'
+                        : '$textLength/$_maxLength · Minimal $_minLength karakter.',
                     style: TextStyle(
                       fontSize: 12,
-                      color: AdminColors.textMutedOf(context),
+                      color: _isValid
+                          ? AdminColors.successOf(context)
+                          : AdminColors.textMutedOf(context),
                     ),
                   ),
                 ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../models/approval_models.dart';
 import '../../../models/promoter_models.dart';
 import '../../../services/ai_backend_service.dart';
 import '../../../services/gate_crew_service.dart';
@@ -335,6 +336,41 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
     );
   }
 
+  /// Validasi jangka waktu minimal pengajuan terhadap tanggal konser.
+  /// Konser baru minimal 2 minggu sebelum acara, pengajuan edit minimal 1 minggu.
+  bool _isConcertDateAllowed(String rawDateTime, {required bool isEdit}) {
+    final cleanDate = rawDateTime
+        .replaceAll(
+          RegExp(r'(\s*[-–—·•|]\s*\d{1,2}[:.]\d{2}(\s*WIB)?)+',
+              caseSensitive: false),
+          '',
+        )
+        .trim();
+    final timeMatch = RegExp(r'(\d{1,2}[:.]\d{2}\s*WIB)', caseSensitive: false)
+        .firstMatch(rawDateTime);
+    final eventDate = GateCrewService.parseConcertDateTime(
+      cleanDate.isNotEmpty ? cleanDate : rawDateTime,
+      timeMatch?.group(1),
+    );
+    if (eventDate == null) {
+      _showWarning(
+        'Tanggal konser tidak valid. Silakan pilih ulang tanggal dari kalender.',
+      );
+      return false;
+    }
+
+    final minDays =
+        isEdit ? concertEditLeadTimeDays : concertCreateLeadTimeDays;
+    final deadline = eventDate.subtract(Duration(days: minDays));
+    if (DateTime.now().isAfter(deadline)) {
+      _showWarning(isEdit
+          ? 'Perubahan konser tidak dapat diajukan karena jangka waktu minimal 1 minggu sebelum konser.'
+          : 'Konser tidak dapat ditambahkan karena jangka waktu minimal 2 minggu sebelum konser.');
+      return false;
+    }
+    return true;
+  }
+
   void _onNext() {
     // Validasi Step 1: Informasi Dasar, Logo & Poster
     if (_currentStep == 1) {
@@ -344,6 +380,10 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
       }
       if (_dateTimeController.text.trim().isEmpty) {
         _showWarning('Silakan pilih tanggal & waktu konser dari kalender.');
+        return;
+      }
+      if (!_isConcertDateAllowed(_dateTimeController.text,
+          isEdit: _isEditMode)) {
         return;
       }
       if (_descriptionController.text.trim().isEmpty) {
@@ -616,6 +656,12 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
           : (original.time.isNotEmpty ? original.time : '19:00 WIB');
       final resolvedDate = cleanDate.isNotEmpty ? cleanDate : rawDateText;
 
+      if (!_isConcertDateAllowed('$resolvedDate $resolvedTime',
+          isEdit: true)) {
+        if (mounted) setState(() => _isSubmitting = false);
+        return;
+      }
+
       final updatedConcert = original.copyWith(
         title: resolvedTitle,
         dateAndVenue: '$resolvedDate · $resolvedVenue',
@@ -727,6 +773,12 @@ class _AddConcertFlowState extends State<AddConcertFlow> {
     final resolvedNewTime =
         newTimeMatch != null ? newTimeMatch.group(1)! : '19:00 WIB';
     final resolvedDate = cleanNewDate.isNotEmpty ? cleanNewDate : rawNewDate;
+
+    if (!_isConcertDateAllowed('$resolvedDate $resolvedNewTime',
+        isEdit: false)) {
+      if (mounted) setState(() => _isSubmitting = false);
+      return;
+    }
 
     final assignedGates = _gates.isNotEmpty
         ? _gates

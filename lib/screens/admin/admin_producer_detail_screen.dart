@@ -209,6 +209,31 @@ class _AdminProducerDetailScreenState extends State<AdminProducerDetailScreen> {
                                 ? 'Profil produser yang telah disetujui'
                                 : 'Periksa kelengkapan dokumen dan data produser')),
                     onBack: () => Navigator.of(context).pop(),
+                    trailing: item != null &&
+                            item.approvalStatus == AccountStatus.nonaktif
+                        ? FilledButton.icon(
+                            key: const Key('admin_producer_activate_header_button'),
+                            onPressed: () =>
+                                _confirmActivateProducer(context, item),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF15803D),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 38),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            icon: const Icon(Icons.play_circle_outline_rounded,
+                                size: 16),
+                            label: const Text('Aktifkan'),
+                          )
+                        : null,
                   ),
                   Expanded(
                     child: item == null
@@ -622,47 +647,21 @@ class _AdminProducerDetailScreenState extends State<AdminProducerDetailScreen> {
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
       child: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  foregroundColor: AdminColors.textPrimaryOf(context),
-                  side: BorderSide(color: AdminColors.borderOf(context)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: const Text('Kembali'),
-              ),
+        child: FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            backgroundColor: AdminColors.primaryButtonBgOf(context),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton(
-                key: const Key('admin_producer_activate_button'),
-                onPressed: () => _confirmActivateProducer(context, item),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  backgroundColor: const Color(0xFF15803D),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                child: const Text('Aktifkan Akun Produser'),
-              ),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
             ),
-          ],
+          ),
+          child: const Text('Kembali'),
         ),
       ),
     );
@@ -1342,14 +1341,14 @@ class _AdminProducerDetailScreenState extends State<AdminProducerDetailScreen> {
   }
 
   bool _isProducerProfile(ProducerApplicationModel item) {
-    final name = item.companyName.toLowerCase();
-    return name.contains('pt ') ||
-        name.contains('cv ') ||
-        name.contains('productions') ||
-        name.contains('entertainment') ||
-        name.contains('organizer') ||
-        name.contains('promosi') ||
-        name.contains('event');
+    // Layar ini selalu membuka data Produser; jangan menebak dari nama
+    // perusahaan karena produser perorangan (mis. "Java Promotor") akan
+    // salah tampil sebagai Detail User.
+    final user = _service.userById(item.userId);
+    if (user != null) {
+      return user.role.trim().toLowerCase() == 'produser';
+    }
+    return true;
   }
 
   Widget _buildDeactivatedBody(

@@ -1452,6 +1452,34 @@ class AdminService {
     return updated;
   }
 
+  /// Alasan pengajuan konser tidak dapat diputuskan Admin, atau `null` bila
+  /// masih dalam batas minimum approval (1 minggu sebelum konser).
+  String? concertApprovalBlockedReason(String id) {
+    final current = concertById(id);
+    if (current == null || current.approvalStatus != AccountStatus.pending) {
+      return null;
+    }
+    // Aturan ini khusus approval konser (baru/edit), bukan pembatalan.
+    if (current.requestType == 'cancellation') return null;
+
+    // Gunakan tanggal baru dari payload edit bila Produser mengubah jadwal,
+    // karena batas waktu mengikuti jadwal konser yang akan disetujui.
+    var concertDate = current.dateTime;
+    final payload = current.pendingEditPayload;
+    if (payload != null && payload['date'] != null) {
+      concertDate = _parseIndonesianOrIsoDate(
+        payload['date'].toString(),
+        (payload['time'] ?? '').toString(),
+        fallbackIso: current.dateTime.toIso8601String(),
+      );
+    }
+
+    final deadline =
+        concertDate.subtract(const Duration(days: concertApprovalLeadTimeDays));
+    if (!DateTime.now().isAfter(deadline)) return null;
+    return 'Status konser sudah terlewat batas minimum pengajuan.';
+  }
+
   /// Menyetujui pengajuan konser baru maupun pengajuan EDIT konser dari Produser.
   /// Jika terdapat `pendingEditPayload`, seluruh perubahan konser & tier tiket
   /// diterapkan ke tabel `concerts` dan `ticket_tiers` di Supabase.
@@ -1460,6 +1488,9 @@ class AdminService {
     if (current == null || current.approvalStatus != AccountStatus.pending) {
       return null;
     }
+    // Pengajuan yang sudah melewati batas minimum approval tidak boleh
+    // disetujui agar perubahan tidak membahayakan pembeli tiket yang sudah ada.
+    if (concertApprovalBlockedReason(id) != null) return null;
 
     final editPayload = current.pendingEditPayload;
     String newTitle = current.title;

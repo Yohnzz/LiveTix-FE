@@ -13,8 +13,16 @@ class AdminConcertDetailScreen extends StatelessWidget {
 
   Future<void> _approve(
       BuildContext context, ConcertSubmissionModel item) async {
-    final isEdit =
-        item.requestType == 'edit' || item.pendingEditPayload != null;
+    final blockedReason =
+        AdminService().concertApprovalBlockedReason(item.id);
+    if (blockedReason != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(blockedReason)),
+      );
+      return;
+    }
+
+    final isEdit = item.isEditRequest;
     final confirmed = await showApproveConfirm(
       context,
       title: isEdit ? 'Setujui perubahan konser?' : 'Setujui konser?',
@@ -69,6 +77,8 @@ class AdminConcertDetailScreen extends StatelessWidget {
         builder: (context, _) {
           final item = service.concertById(concertId);
           final canDecide = item?.approvalStatus == AccountStatus.pending;
+          final blockedReason =
+              service.concertApprovalBlockedReason(concertId);
           return Scaffold(
             backgroundColor: AdminColors.bgOf(context),
             body: Column(
@@ -93,12 +103,14 @@ class AdminConcertDetailScreen extends StatelessWidget {
               ],
             ),
             bottomNavigationBar: item != null && canDecide
-                ? AdminDecisionBar(
-                    rejectLabel: 'Tolak Konser',
-                    approveLabel: 'Setujui Konser',
-                    onReject: () => _reject(context, item),
-                    onApprove: () => _approve(context, item),
-                  )
+                ? (blockedReason != null
+                    ? _ApprovalExpiredBar(message: blockedReason)
+                    : AdminDecisionBar(
+                        rejectLabel: 'Tolak Konser',
+                        approveLabel: 'Setujui Konser',
+                        onReject: () => _reject(context, item),
+                        onApprove: () => _approve(context, item),
+                      ))
                 : null,
           );
         },
@@ -551,6 +563,59 @@ class _Body extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Pengganti tombol keputusan saat pengajuan sudah melewati batas minimum.
+class _ApprovalExpiredBar extends StatelessWidget {
+  final String message;
+
+  const _ApprovalExpiredBar({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final danger = AdminColors.dangerOf(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: AdminColors.surfaceOf(context),
+        border: Border(top: BorderSide(color: AdminColors.borderOf(context))),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.lock_clock_rounded, color: danger, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    message,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: danger,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Batas approval Admin adalah $concertApprovalLeadTimeDays hari sebelum konser.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: AdminColors.textSecondaryOf(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
