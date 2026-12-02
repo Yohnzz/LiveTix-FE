@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide LocalStorage;
 import '../models/approval_models.dart';
 import '../screens/promoter/widgets/sales_trend_bar_chart.dart';
 import '../models/promoter_models.dart';
+import '../models/ticket_order_model.dart';
 import '../utils/local_storage.dart';
 import '../utils/pin_hash.dart';
 import 'admin_service.dart';
@@ -59,13 +60,9 @@ class PromoterDataService {
   ValueNotifier<String?> get pendingResponsibilityLetterFileNameNotifier =>
       pendingResponsibilityLetterNotifier;
 
-  String get promoterEmail =>
-      DataService().currentUser?.email ?? 'official@javapromotor.com';
+  String get promoterEmail => DataService().currentUser?.email ?? '';
   String get currentUserId => DataService().currentUser?.id ?? '';
-  String get promoterPhone =>
-      (DataService().currentUser?.phone.isNotEmpty == true)
-          ? DataService().currentUser!.phone
-          : '+62 812-9908-1120';
+  String get promoterPhone => DataService().currentUser?.phone ?? '';
 
   List<PromoterConcertItem> get activeConcerts =>
       concertsNotifier.value.where((c) => !c.isCompleted).toList();
@@ -453,32 +450,56 @@ class PromoterDataService {
     DataService().setDarkMode(isDarkModeNotifier.value);
   }
 
-  /// Sinkronisasi ringkasan keuangan dari daftar konser di database
+  final Map<String, int> _concertBuyerGrossMap = {};
+  final Map<String, int> _concertAdminFeeMap = {};
+  final Map<String, int> _concertProducerNetMap = {};
+  final Map<String, List<PromoterTierRevenueBreakdown>>
+      _concertTierBreakdownsMap = {};
+
+  /// Sinkronisasi ringkasan keuangan nyata dari daftar konser, orders PAID, & withdrawals
   void _rebuildFinanceSummariesFromConcerts() {
     final items = concertsNotifier.value;
     if (items.isEmpty) {
       concertFinanceSummariesNotifier.value = [];
       return;
     }
+
+    final latestWd = withdrawalRecordsNotifier.value.isNotEmpty
+        ? withdrawalRecordsNotifier.value.first
+        : null;
+    final destText = hasBankAccount ? bankAccountSummary : 'Belum diatur';
+
     final List<PromoterConcertFinanceSummary> summaries = [];
     for (final c in items) {
       if (c.status == ConcertStatus.disetujui || c.isCompleted) {
-        final cap = c.totalCapacity > 0 ? c.totalCapacity : 5000;
+        final cap = c.totalCapacity;
         final sold = c.ticketsSold;
-        final gross = c.resolvedGrossRevenue;
-        final fee = (gross * 0.02).round();
-        final net = gross - fee;
+        final producerNet = _concertProducerNetMap[c.id] ?? c.resolvedGrossRevenue;
+        final adminFee = _concertAdminFeeMap[c.id] ?? 0;
+        final buyerGross = _concertBuyerGrossMap[c.id] ?? (producerNet + adminFee);
+        final breakdowns = _concertTierBreakdownsMap[c.id] ?? const [];
+
+        final payoutStatusText = c.cancellationStatus == ConcertCancellationStatus.disetujui
+            ? 'Dana Dikunci (Refund)'
+            : (latestWd != null
+                ? 'Terakhir Ditarik (${latestWd.status.label})'
+                : 'Tersedia untuk Ditarik');
+
         summaries.add(
           PromoterConcertFinanceSummary(
             id: c.id,
             concertTitle: c.isCompleted ? '${c.title} (Selesai)' : c.title,
             ticketsSold: sold,
             totalCapacity: cap,
-            grossAmount: gross,
+            grossAmount: buyerGross,
             systemFeePercent: 2.0,
-            systemFeeAmount: fee,
-            netAmount: net,
-            payoutStatus: c.isCompleted ? 'Payout Selesai' : 'Aktif Berjalan',
+            systemFeeAmount: adminFee,
+            netAmount: producerNet,
+            tierBreakdowns: breakdowns,
+            payoutStatus: payoutStatusText,
+            transferDestination: destText,
+            transferDate: latestWd?.dateTimeStr ?? '-',
+            payoutTransactionId: latestWd?.refId ?? '-',
           ),
         );
       }
@@ -983,39 +1004,97 @@ class PromoterDataService {
 
       // 2. Ambil metrik penjualan aktual HANYA untuk konser milik Produser ini
       final Map<String, int> actualSoldMap = {};
-      final Map<String, int> actualRevenueMap = {};
+      final Map<String, int> actualBuyerGrossMap = {};
+      final Map<String, int> actualProducerNetMap = {};
+      final Map<String, int> actualAdminFeeMap = {};
+      final Map<String, Map<String, ({int qty, int base, int tax, int net})>>
+          tierAggMap = {};
       final Map<int, int> dailySoldMap = {};
       final Map<int, int> dailyRevenueMap = {};
+
+      final Map<String, PromoterConcertItem> concertById = {
+        for (final c in supaItems) c.id: c,
+      };
+      final Map<String, int> tierPriceById = {};
+      final Map<String, String> tierNameById = {};
+      for (final c in supaItems) {
+        for (final t in c.tiers) {
+          if (t.id.isNotEmpty) {
+            tierPriceById[t.id] = t.price;
+            tierNameById[t.id] = t.name;
+          }
+        }
+      }
 
       try {
         final paidOrders = await SupabaseService.client
             .from('orders')
             .select(
-                'concert_id, quantity, gross_amount, total_amount, created_at')
-            .eq('payment_status', 'PAID')
+                'id, concert_id, tier_id, tier_name, quantity, jumlah_tiket, harga_satuan, ticket_price, harga_tiket, pajak_hiburan, biaya_aplikasi, application_fee, pembulatan, rounding, total_bayar, total_amount, gross_amount, bagian_produser, bagian_admin, payment_status, created_at, paid_at')
+            .inFilter('payment_status', ['PAID', 'SETTLEMENT', 'CAPTURE'])
             .inFilter('concert_id', myConcertIds.toList());
 
         for (final o in paidOrders) {
           final cid = o['concert_id']?.toString() ?? '';
-          final qty = (o['quantity'] as num?)?.toInt() ?? 1;
-          final rev =
-              ((o['gross_amount'] ?? o['total_amount']) as num?)?.toInt() ?? 0;
-          if (cid.isNotEmpty) {
-            actualSoldMap[cid] = (actualSoldMap[cid] ?? 0) + qty;
-            actualRevenueMap[cid] = (actualRevenueMap[cid] ?? 0) + rev;
+          final tid = o['tier_id']?.toString() ?? '';
+          var tierUnit = tierPriceById[tid] ?? 0;
+          String resolvedTierName =
+              o['tier_name']?.toString().trim() ?? tierNameById[tid] ?? '';
+
+          if (tierUnit <= 0 && cid.isNotEmpty && resolvedTierName.isNotEmpty) {
+            final concert = concertById[cid];
+            if (concert != null) {
+              for (final t in concert.tiers) {
+                if (t.name.toLowerCase() == resolvedTierName.toLowerCase()) {
+                  tierUnit = t.price;
+                  break;
+                }
+              }
+            }
           }
 
-          final createdAt = o['created_at']?.toString();
+          final pricing = TransactionPricing.fromOrderRow(
+            Map<String, dynamic>.from(o),
+            tierUnitPrice: tierUnit,
+          );
+          final qty = pricing.quantity;
+          final producerRev = pricing.producerShare;
+          final adminFee = pricing.adminShare;
+          final buyerGross = pricing.totalPay;
+
+          if (cid.isNotEmpty) {
+            actualSoldMap[cid] = (actualSoldMap[cid] ?? 0) + qty;
+            actualBuyerGrossMap[cid] =
+                (actualBuyerGrossMap[cid] ?? 0) + buyerGross;
+            actualProducerNetMap[cid] =
+                (actualProducerNetMap[cid] ?? 0) + producerRev;
+            actualAdminFeeMap[cid] = (actualAdminFeeMap[cid] ?? 0) + adminFee;
+
+            final tKey =
+                resolvedTierName.isNotEmpty ? resolvedTierName : 'Tiket Resmi';
+            final perConcertTiers = tierAggMap.putIfAbsent(cid, () => {});
+            final prev = perConcertTiers[tKey];
+            perConcertTiers[tKey] = (
+              qty: (prev?.qty ?? 0) + qty,
+              base: (prev?.base ?? 0) + pricing.ticketPrice,
+              tax: (prev?.tax ?? 0) + pricing.entertainmentTax,
+              net: (prev?.net ?? 0) + producerRev,
+            );
+          }
+
+          final createdAt = (o['paid_at'] ?? o['created_at'])?.toString();
           if (createdAt != null && createdAt.isNotEmpty) {
             try {
-              final orderDate = DateTime.tryParse(createdAt);
+              final orderDate = DateTime.tryParse(createdAt)?.toLocal();
               if (orderDate != null) {
                 final startOfToday = DateTime(now.year, now.month, now.day);
-                final daysAgo = startOfToday.difference(orderDate).inDays;
+                final orderDay =
+                    DateTime(orderDate.year, orderDate.month, orderDate.day);
+                final daysAgo = startOfToday.difference(orderDay).inDays;
                 if (daysAgo >= 0 && daysAgo <= 6) {
-                  final dayKey = daysAgo;
-                  dailySoldMap[dayKey] = (dailySoldMap[dayKey] ?? 0) + qty;
-                  dailyRevenueMap[dayKey] = (dailyRevenueMap[dayKey] ?? 0) + rev;
+                  dailySoldMap[daysAgo] = (dailySoldMap[daysAgo] ?? 0) + qty;
+                  dailyRevenueMap[daysAgo] =
+                      (dailyRevenueMap[daysAgo] ?? 0) + producerRev;
                 }
               }
             } catch (_) {}
@@ -1025,11 +1104,33 @@ class PromoterDataService {
         debugPrint('Catat order penjualan Supabase: $errMetrics');
       }
 
+      _concertBuyerGrossMap
+        ..clear()
+        ..addAll(actualBuyerGrossMap);
+      _concertProducerNetMap
+        ..clear()
+        ..addAll(actualProducerNetMap);
+      _concertAdminFeeMap
+        ..clear()
+        ..addAll(actualAdminFeeMap);
+      _concertTierBreakdownsMap.clear();
+      for (final entry in tierAggMap.entries) {
+        _concertTierBreakdownsMap[entry.key] = entry.value.entries
+            .map((e) => PromoterTierRevenueBreakdown(
+                  tierName: e.key,
+                  ticketsSold: e.value.qty,
+                  baseRevenue: e.value.base,
+                  taxAmount: e.value.tax,
+                  producerRevenue: e.value.net,
+                ))
+            .toList();
+      }
+
       try {
         final paidTickets = await SupabaseService.client
             .from('tickets')
             .select('concert_id, qr_scan_quota')
-            .eq('status', 'ACTIVE')
+            .inFilter('status', ['ACTIVE', 'aktif', 'AKTIF'])
             .inFilter('concert_id', myConcertIds.toList());
         for (final t in paidTickets) {
           final cid = t['concert_id']?.toString() ?? '';
@@ -1075,31 +1176,71 @@ class PromoterDataService {
       }
       weeklySalesNotifier.value = weekly;
 
-      // Update konser dengan nilai penjualan aktual
+      // Update konser dengan nilai penjualan aktual (tiket + pajak 10%)
       for (var i = 0; i < supaItems.length; i++) {
         final cid = supaItems[i].id;
         final tierSold =
             supaItems[i].tiers.fold<int>(0, (s, t) => s + t.soldCount);
         final rawActualSold = actualSoldMap[cid] ?? 0;
         final actualSold = rawActualSold > tierSold ? rawActualSold : tierSold;
-        final actualRev = actualRevenueMap[cid] ??
-            (actualSold *
-                (supaItems[i].tiers.isNotEmpty
-                    ? supaItems[i].tiers.first.price
-                    : 0));
+        final actualProducerRev = actualProducerNetMap[cid] ?? 0;
+        final actualBuyerGross = actualBuyerGrossMap[cid] ?? actualProducerRev;
         supaItems[i] = supaItems[i].copyWith(
           ticketsSold: actualSold,
-          grossRevenue: actualRev,
-          totalRefundAmount: actualRev,
+          grossRevenue: actualProducerRev,
+          totalRefundAmount: actualBuyerGross,
           affectedBuyersCount: actualSold,
         );
       }
 
+      // Muat riwayat penarikan nyata dari Supabase agar ringkasan pencairan & riwayat sinkron
+      try {
+        final wdRows = await PaymentGatewayService()
+            .fetchPromoterWithdrawalHistory(currentUserId);
+        withdrawalRecordsNotifier.value = wdRows.map((r) {
+          final stStr = (r['status']?.toString() ?? 'pending').toLowerCase();
+          final WithdrawalStatus st;
+          if (stStr == 'success' ||
+              stStr == 'berhasil' ||
+              stStr == 'completed' ||
+              stStr == 'settlement') {
+            st = WithdrawalStatus.berhasil;
+          } else if (stStr == 'failed' ||
+              stStr == 'gagal' ||
+              stStr == 'rejected') {
+            st = WithdrawalStatus.ditolak;
+          } else {
+            st = WithdrawalStatus.menunggu;
+          }
+          final rawCreated = r['created_at']?.toString() ?? '';
+          String dtStr = rawCreated;
+          final dt = DateTime.tryParse(rawCreated)?.toLocal();
+          if (dt != null) {
+            const months = [
+              'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+              'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+            ];
+            dtStr =
+                '${dt.day} ${months[dt.month - 1]} ${dt.year}, ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')} WIB';
+          }
+          final bank = r['bank_name']?.toString() ?? '-';
+          final acc = r['account_number']?.toString() ?? '';
+          final masked =
+              acc.length > 4 ? '***${acc.substring(acc.length - 4)}' : acc;
+          return PromoterWithdrawalRecord(
+            id: r['id']?.toString() ?? '',
+            dateTimeStr: dtStr,
+            amount: (r['amount'] as num?)?.toInt() ?? 0,
+            bankAccount: masked.isNotEmpty ? '$bank ($masked)' : bank,
+            status: st,
+            refId: r['reference_no']?.toString() ?? r['id']?.toString() ?? '',
+            rejectionReason: r['rejection_reason']?.toString(),
+          );
+        }).toList();
+      } catch (_) {}
+
       final pendingDraft = draftConcertNotifier.value;
       if (pendingDraft != null) {
-        // Draft lokal yang barisnya sudah ada di database berarti sudah
-        // diajukan. Status resmi (menunggu/disetujui/ditolak) berasal dari
-        // database, jadi draft lokal tidak boleh menimpanya.
         if (supaItems.any((c) => c.id == pendingDraft.id)) {
           await clearConcertDraft();
         } else {
@@ -1109,13 +1250,10 @@ class PromoterDataService {
       concertsNotifier.value = supaItems;
       _rebuildFinanceSummariesFromConcerts();
 
-      // Sinkron saldo akun produser
-      PaymentGatewayService().getPromoterBalance(currentUserId).then((bal) {
-        activeBalanceNotifier.value = bal.availableBalance;
-        pendingBalanceNotifier.value = bal.pendingBalance;
-      }).catchError((err) {
-        debugPrint('Error getPromoterBalance: $err');
-      });
+      // Sinkron saldo akun produser secara realtime
+      final bal = await PaymentGatewayService().getPromoterBalance(currentUserId);
+      activeBalanceNotifier.value = bal.availableBalance;
+      pendingBalanceNotifier.value = bal.pendingBalance;
     } catch (err) {
       debugPrint('Error fetch promoter concerts: $err');
     }
@@ -2315,10 +2453,17 @@ class PromoterDataService {
     final idx = list.indexWhere((c) => c.id == concertId);
     if (idx != -1) {
       final old = list[idx];
+      final now = DateTime.now();
+      const months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+        'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+      ];
+      final nowStr =
+          '${now.day} ${months[now.month - 1]} ${now.year}, ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
       list[idx] = old.copyWith(
         status: ConcertStatus.ditolak,
         cancellationStatus: ConcertCancellationStatus.disetujui,
-        cancellationApprovalDate: '20 Okt 2026, 09:15',
+        cancellationApprovalDate: nowStr,
       );
       concertsNotifier.value = list;
     }
@@ -2340,6 +2485,8 @@ class PromoterDataService {
     required int amount,
     required String targetBank,
     required String targetAccount,
+    String? referenceNo,
+    WithdrawalStatus status = WithdrawalStatus.berhasil,
   }) {
     if (amount <= 0 || amount > activeBalanceNotifier.value) {
       return false;
@@ -2347,16 +2494,25 @@ class PromoterDataService {
 
     activeBalanceNotifier.value = activeBalanceNotifier.value - amount;
 
+    final now = DateTime.now();
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+    ];
+    final dtFormatted =
+        '${now.day} ${months[now.month - 1]} ${now.year}, ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} WIB';
+
     final formattedAmount = formatCurrency(amount);
-    final ref =
-        '#WD-${(DateTime.now().millisecondsSinceEpoch % 10000000).toString().padLeft(7, '0')}';
+    final ref = (referenceNo != null && referenceNo.isNotEmpty)
+        ? referenceNo
+        : 'WD-PRD-${now.millisecondsSinceEpoch}';
 
     final newRecord = PromoterWithdrawalRecord(
-      id: 'WD-${DateTime.now().millisecondsSinceEpoch}',
-      dateTimeStr: 'Hari ini · 11:30 WIB',
+      id: 'wd_${now.millisecondsSinceEpoch}',
+      dateTimeStr: dtFormatted,
       amount: amount,
-      bankAccount: '$targetBank - $targetAccount',
-      status: WithdrawalStatus.menunggu,
+      bankAccount: '$targetBank ($targetAccount)',
+      status: status,
       refId: ref,
     );
 
@@ -2367,9 +2523,8 @@ class PromoterDataService {
 
     final newTx = PromoterTransactionItem(
       id: ref,
-      title:
-          'Pencairan Dana ke $targetBank ${targetAccount.length > 4 ? targetAccount.substring(targetAccount.length - 4) : targetAccount}',
-      date: 'Baru saja',
+      title: 'Pencairan Dana ke $targetBank $targetAccount',
+      date: dtFormatted,
       amount: '- Rp $formattedAmount',
       isIncome: false,
     );
@@ -2379,6 +2534,7 @@ class PromoterDataService {
     updatedTx.insert(0, newTx);
     transactionsNotifier.value = updatedTx;
 
+    _rebuildFinanceSummariesFromConcerts();
     return true;
   }
 

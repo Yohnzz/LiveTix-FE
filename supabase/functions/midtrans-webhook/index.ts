@@ -143,20 +143,42 @@ serve(async (req) => {
       const concertTime: string = concertData?.time ?? "19:00 WIB";
       const venue: string = concertData?.venue ?? "Stadion LiveTix";
 
-      // Ambil komponen biaya dari orders (sudah diisi oleh create-payment)
-      const bagianProduser: number =
-        Math.round(Number(existingOrder.bagian_produser) || Number(existingOrder.harga_tiket ?? 0) + Number(existingOrder.pajak_hiburan ?? 0));
-      const bagianAdmin: number =
-        Math.round(Number(existingOrder.bagian_admin) || grossVal - bagianProduser);
-
-      // Validasi invarian sebelum tulis ledger
-      if (bagianProduser + bagianAdmin !== grossVal) {
-        console.warn(
-          `Invarian ledger warning: produser(${bagianProduser}) + admin(${bagianAdmin}) != grossVal(${grossVal}). Koreksi otomatis.`
-        );
+      // Ambil atau hitung komponen biaya dari orders + ticket_tiers (tanpa 0)
+      const qty = Math.max(1, Math.round(Number(existingOrder.quantity) || 1));
+      let hargaSatuan = Math.round(Number(existingOrder.harga_satuan) || 0);
+      if (hargaSatuan <= 0 && existingOrder.tier_id) {
+        const { data: tierRow } = await supabase
+          .from("ticket_tiers")
+          .select("price")
+          .eq("id", existingOrder.tier_id)
+          .maybeSingle();
+        hargaSatuan = Math.round(Number(tierRow?.price) || 0);
       }
 
-      // A. Update status order → PAID (atomic)
+      let bagianProduser = Math.round(Number(existingOrder.bagian_produser) || 0);
+      let biayaAplikasi = Math.round(
+        Number(existingOrder.biaya_aplikasi) || Number(existingOrder.application_fee) || 0
+      );
+      let hargaTiket = Math.round(Number(existingOrder.harga_tiket) || 0);
+      let pajakHiburan = Math.round(Number(existingOrder.pajak_hiburan) || 0);
+
+      if (bagianProduser <= 0 || biayaAplikasi <= 0) {
+        if (hargaSatuan <= 0 && grossVal > 0) {
+          hargaSatuan = Math.round(grossVal / (1.12 * qty));
+        }
+        hargaTiket = hargaSatuan * qty;
+        pajakHiburan = Math.round(hargaTiket * 0.10);
+        biayaAplikasi = Math.round(hargaTiket * 0.02);
+        bagianProduser = hargaTiket + pajakHiburan;
+      }
+
+      const effectiveTotal = grossVal >= bagianProduser + biayaAplikasi
+        ? grossVal
+        : bagianProduser + biayaAplikasi;
+      const pembulatan = Math.max(0, effectiveTotal - bagianProduser - biayaAplikasi);
+      const bagianAdmin = biayaAplikasi + pembulatan;
+
+      // A. Update status order → PAID + rincian biaya lengkap (atomic)
       await supabase
         .from("orders")
         .update({
@@ -164,6 +186,21 @@ serve(async (req) => {
           paid_at: nowIso,
           updated_at: nowIso,
           midtrans_transaction_id: transactionId || null,
+          harga_satuan: hargaSatuan,
+          ticket_price: hargaSatuan,
+          jumlah_tiket: qty,
+          harga_tiket: hargaTiket,
+          pajak_hiburan: pajakHiburan,
+          tax_admin_fee: pajakHiburan,
+          biaya_aplikasi: biayaAplikasi,
+          application_fee: biayaAplikasi,
+          service_fee: biayaAplikasi,
+          subtotal: hargaTiket + pajakHiburan + biayaAplikasi,
+          total_bayar: effectiveTotal,
+          pembulatan: pembulatan,
+          rounding: pembulatan,
+          bagian_produser: bagianProduser,
+          bagian_admin: bagianAdmin,
         })
         .eq("id", orderId);
 

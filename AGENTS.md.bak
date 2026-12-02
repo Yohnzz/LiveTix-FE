@@ -1,0 +1,6 @@
+
+## Eksplorasi kode (codebase-memory-mcp)
+- Proyek ini sudah ter-index di codebase-memory-mcp dengan nama D-Coding-LiveTix-FE.
+- Untuk pertanyaan struktur kode (di mana fungsi/class X, siapa yang memanggil Y, alur fitur Z), gunakan tool codebase-memory-mcp (search_graph, get_architecture) SEBELUM membaca file atau grep.
+- Baca file langsung hanya setelah graph menunjukkan file yang relevan, atau untuk file yang gagal diparse (misalnya file SQL di supabase/migrations).
+- Jangan membaca seluruh folder. Jika graph terasa usang, minta index ulang dengan index_repository.

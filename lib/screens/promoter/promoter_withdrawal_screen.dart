@@ -16,23 +16,19 @@ class PromoterWithdrawalScreen extends StatefulWidget {
 
 class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
   final TextEditingController _amountController = TextEditingController();
-  static const int _adminFee = 6500;
+  static const int _adminFee = 0;
 
   int _parsedAmount = 0;
   String? _errorMessage;
 
   String get _bankName {
     final service = PromoterDataService();
-    return service.bankNameNotifier.value.trim().isNotEmpty
-        ? service.bankNameNotifier.value.trim()
-        : 'BCA';
+    return service.bankNameNotifier.value.trim();
   }
 
   String get _accountNumber {
     final service = PromoterDataService();
-    return service.bankAccountNumberNotifier.value.trim().isNotEmpty
-        ? service.bankAccountNumberNotifier.value.trim()
-        : '';
+    return service.bankAccountNumberNotifier.value.trim();
   }
 
   String get _accountHolder {
@@ -41,6 +37,8 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
         ? service.bankAccountHolderNotifier.value.trim()
         : service.promoterName;
   }
+
+  bool get _hasBankAccount => _bankName.isNotEmpty && _accountNumber.isNotEmpty;
 
   String get _maskedAccountNumber {
     final acc = _accountNumber;
@@ -52,20 +50,22 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
   void initState() {
     super.initState();
     _recalculateAmount();
-    // Muat saldo realtime dari server (Saldo Tersedia vs Saldo Tertahan)
+    _refreshBalance();
+  }
+
+  Future<void> _refreshBalance() async {
     final user = DataService().currentUser;
-    final producerId = (user != null && user.id.isNotEmpty)
-        ? user.id
-        : 'b3f25b77-6fb1-4004-90ac-f8e877b2eed4';
-    PaymentGatewayService().getPromoterBalance(producerId).then((bal) {
-      if (mounted) {
-        final service = PromoterDataService();
-        service.activeBalanceNotifier.value = bal.availableBalance;
-        service.pendingBalanceNotifier.value = bal.pendingBalance;
-      }
-    });
-    // Pastikan data rekening produser tersinkron dari database
-    PromoterDataService().loadProducerProfileFromSupabase(producerId);
+    final producerId = user?.id ?? '';
+    if (producerId.isEmpty) return;
+
+    final service = PromoterDataService();
+    await service.loadProducerProfileFromSupabase(producerId);
+    final bal = await PaymentGatewayService().getPromoterBalance(producerId);
+    if (mounted) {
+      service.activeBalanceNotifier.value = bal.availableBalance;
+      service.pendingBalanceNotifier.value = bal.pendingBalance;
+      setState(() {});
+    }
   }
 
   @override
@@ -92,6 +92,12 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
     final service = PromoterDataService();
     final currentBalance = service.activeBalanceNotifier.value;
 
+    if (!_hasBankAccount) {
+      setState(() => _errorMessage =
+          'Rekening bank belum diatur. Lengkapi rekening Anda di menu Profil terlebih dahulu.');
+      return;
+    }
+
     if (_parsedAmount <= 0) {
       setState(() => _errorMessage = 'Nominal penarikan harus lebih dari Rp 0.');
       return;
@@ -104,8 +110,8 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
     }
 
     if (_parsedAmount > currentBalance) {
-      setState(
-          () => _errorMessage = 'Nominal melebihi saldo tersedia. Saldo konser yang belum dimulai berstatus tertahan.');
+      setState(() => _errorMessage =
+          'Nominal melebihi saldo tersedia untuk ditarik.');
       return;
     }
 
@@ -324,6 +330,18 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
     final user = DataService().currentUser;
     final producerId = user?.id ?? '';
 
+    if (producerId.isEmpty || !_hasBankAccount) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Data akun atau rekening bank belum lengkap. Lengkapi rekening di Profil.'),
+          backgroundColor: Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     // Tampilkan loading dialog
     showDialog(
       context: context,
@@ -337,7 +355,8 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
               children: [
                 CircularProgressIndicator(),
                 SizedBox(height: 14),
-                Text('Memproses penarikan dana...', style: TextStyle(fontWeight: FontWeight.w600)),
+                Text('Memproses penarikan dana...',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -346,10 +365,10 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
     );
 
     final res = await PaymentGatewayService().requestProducerWithdrawal(
-      producerId: producerId.isNotEmpty ? producerId : (user?.id ?? ''),
+      producerId: producerId,
       amount: _parsedAmount,
       bankName: _bankName,
-      accountNumber: _accountNumber.isNotEmpty ? _accountNumber : '1234567890',
+      accountNumber: _accountNumber,
       accountName: _accountHolder,
     );
 
@@ -357,7 +376,8 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
     Navigator.pop(context); // Tutup loading
 
     if (res['success'] != true) {
-      final msg = res['message']?.toString() ?? 'Gagal memproses penarikan dana.';
+      final msg =
+          res['message']?.toString() ?? 'Gagal memproses penarikan dana.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(msg),
@@ -368,24 +388,28 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
       return;
     }
 
-    final refNo = res['reference_no']?.toString() ?? 'WD-PRD-${DateTime.now().millisecondsSinceEpoch}';
+    final withdrawnAmount = _parsedAmount;
+    final refNo = res['reference_no']?.toString() ??
+        'WD-PRD-${DateTime.now().millisecondsSinceEpoch}';
 
     service.withdrawBalance(
-      amount: _parsedAmount,
+      amount: withdrawnAmount,
       targetBank: _bankName,
       targetAccount: _maskedAccountNumber,
+      referenceNo: refNo,
     );
 
-    // Refresh saldo realtime dari server
-    if (producerId.isNotEmpty) {
-      PaymentGatewayService().getPromoterBalance(producerId).then((bal) {
-        if (mounted) {
-          service.activeBalanceNotifier.value = bal.availableBalance;
-          service.pendingBalanceNotifier.value = bal.pendingBalance;
-        }
-      });
+    _amountController.clear();
+    _recalculateAmount();
+
+    // Refresh saldo realtime dari server agar berkurang sesuai jumlah penarikan
+    final bal = await PaymentGatewayService().getPromoterBalance(producerId);
+    if (mounted) {
+      service.activeBalanceNotifier.value = bal.availableBalance;
+      service.pendingBalanceNotifier.value = bal.pendingBalance;
     }
 
+    if (!mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -415,7 +439,7 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Pencairan dana sebesar Rp ${PromoterDataService.formatCurrency(_parsedAmount)} sedang diproses transfer ke rekening $_bankName $_accountHolder ($_maskedAccountNumber).\nRef: $refNo',
+              'Pencairan dana sebesar Rp ${PromoterDataService.formatCurrency(withdrawnAmount)} sedang diproses transfer ke rekening $_bankName $_accountHolder ($_maskedAccountNumber).\nRef: $refNo',
               style: const TextStyle(
                 fontSize: 12.5,
                 color: Color(0xFF667085),
@@ -473,10 +497,13 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
           return Column(
             children: [
               Expanded(
-                child: SingleChildScrollView(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  child: Column(
+                child: RefreshIndicator(
+                  onRefresh: _refreshBalance,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Top Bar with Kembali & Theme Toggle
@@ -606,7 +633,7 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                                           const SizedBox(width: 6),
                                           Expanded(
                                             child: Text(
-                                              'Saldo Tertahan: Rp${PromoterTicketTier.formatNumber(pending)} (Konser Belum Dimulai)',
+                                              'Saldo Tertahan: Rp${PromoterTicketTier.formatNumber(pending)} (Konser Dibatalkan / Refund)',
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w600,
@@ -694,6 +721,48 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                         ),
                       ],
 
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ...[100000, 500000, 1000000].map(
+                            (preset) => ActionChip(
+                              label: Text(
+                                preset >= 1000000
+                                    ? 'Rp${preset ~/ 1000000}jt'
+                                    : 'Rp${preset ~/ 1000}rb',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              onPressed: () {
+                                _amountController.text = preset.toString();
+                                _recalculateAmount();
+                              },
+                            ),
+                          ),
+                          ActionChip(
+                            label: const Text(
+                              'Tarik Semua',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF1B2A8C),
+                              ),
+                            ),
+                            onPressed: () {
+                              final avail = service.activeBalanceNotifier.value;
+                              if (avail > 0) {
+                                _amountController.text = avail.toString();
+                                _recalculateAmount();
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+
                       const SizedBox(height: 20),
 
                       // Field: REKENING TUJUAN
@@ -712,7 +781,11 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                         decoration: BoxDecoration(
                           color: cardBg,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: cardBorder),
+                          border: Border.all(
+                            color: _hasBankAccount
+                                ? cardBorder
+                                : const Color(0xFFF59E0B),
+                          ),
                         ),
                         child: Row(
                           children: [
@@ -725,7 +798,7 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                _bankName,
+                                _bankName.isNotEmpty ? _bankName : 'BANK',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
@@ -739,7 +812,9 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '$_bankName - $_accountHolder',
+                                    _hasBankAccount
+                                        ? '$_bankName - $_accountHolder'
+                                        : 'Rekening Bank Belum Diatur',
                                     style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w700,
@@ -748,7 +823,9 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Nomor Rekening: $_maskedAccountNumber',
+                                    _hasBankAccount
+                                        ? 'Nomor Rekening: $_maskedAccountNumber'
+                                        : 'Atur nomor rekening di menu Profil Produser',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: subtextColor,
@@ -758,9 +835,9 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                               ),
                             ),
                             Icon(
-                              Icons.keyboard_arrow_down_rounded,
+                              Icons.account_balance_rounded,
                               color: subtextColor,
-                              size: 22,
+                              size: 20,
                             ),
                           ],
                         ),
@@ -778,11 +855,15 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                                 TextStyle(fontSize: 12.5, color: subtextColor),
                           ),
                           Text(
-                            'Rp${PromoterTicketTier.formatNumber(_adminFee)}',
+                            _adminFee == 0
+                                ? 'Gratis (Rp0)'
+                                : 'Rp${PromoterTicketTier.formatNumber(_adminFee)}',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: textColor,
+                              color: _adminFee == 0
+                                  ? const Color(0xFF039855)
+                                  : textColor,
                             ),
                           ),
                         ],
@@ -813,6 +894,7 @@ class _PromoterWithdrawalScreenState extends State<PromoterWithdrawalScreen> {
                       const SizedBox(height: 28),
                     ],
                   ),
+                ),
                 ),
               ),
 

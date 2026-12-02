@@ -199,27 +199,48 @@ class PromoterIncomeDetailScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 16),
 
-                            // VIP Tier row
-                            _buildBreakdownRow(
-                              label:
-                                  'Tiket VIP (${PromoterTicketTier.formatNumber(summary.vipTicketsSold)} terjual)',
-                              value:
-                                  'Rp${PromoterTicketTier.formatNumber(summary.vipGross)}',
-                              textColor: textColor,
-                              subtextColor: subtextColor,
-                            ),
-                            const SizedBox(height: 12),
-
-                            // Festival Tier row
-                            _buildBreakdownRow(
-                              label:
-                                  'Tiket Festival (${PromoterTicketTier.formatNumber(summary.festivalTicketsSold)} terjual)',
-                              value:
-                                  'Rp${PromoterTicketTier.formatNumber(summary.festivalGross)}',
-                              textColor: textColor,
-                              subtextColor: subtextColor,
-                            ),
-                            const SizedBox(height: 14),
+                            if (summary.tierBreakdowns.isEmpty) ...[
+                              _buildBreakdownRow(
+                                label:
+                                    'Total Tiket Terjual (${PromoterTicketTier.formatNumber(summary.ticketsSold)} tiket)',
+                                value: summary.formattedNet,
+                                textColor: textColor,
+                                subtextColor: subtextColor,
+                              ),
+                              const SizedBox(height: 12),
+                            ] else
+                              ...summary.tierBreakdowns.map(
+                                (tier) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _buildBreakdownRow(
+                                        label:
+                                            '${tier.tierName} (${PromoterTicketTier.formatNumber(tier.ticketsSold)} terjual)',
+                                        value: tier.formattedProducerRevenue,
+                                        textColor: textColor,
+                                        subtextColor: subtextColor,
+                                      ),
+                                      if (tier.baseRevenue > 0 ||
+                                          tier.taxAmount > 0)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 3),
+                                          child: Text(
+                                            'Harga Tiket Rp${PromoterTicketTier.formatNumber(tier.baseRevenue)} + Pajak 10% Rp${PromoterTicketTier.formatNumber(tier.taxAmount)}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: subtextColor,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 2),
 
                             // Dashed Divider
                             CustomPaint(
@@ -235,9 +256,9 @@ class PromoterIncomeDetailScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 14),
 
-                            // Total Penjualan Kotor
+                            // Total Pembayaran Pembeli
                             _buildBreakdownRow(
-                              label: 'Total Penjualan Kotor',
+                              label: 'Total Pembayaran Pembeli',
                               value: summary.formattedGross,
                               isBold: true,
                               textColor: textColor,
@@ -245,14 +266,25 @@ class PromoterIncomeDetailScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 10),
 
-                            // Potongan Pajak & Sistem (5%)
+                            // Biaya Sistem Admin (2%)
                             _buildBreakdownRow(
                               label:
-                                  'Potongan Pajak & Sistem (${summary.systemFeePercent.toInt()}%)',
+                                  'Biaya Sistem Platform (${summary.systemFeePercent.toStringAsFixed(summary.systemFeePercent.truncateToDouble() == summary.systemFeePercent ? 0 : 1)}%)',
                               value: summary.formattedSystemFee,
                               valueColor: const Color(0xFFD92D20), // Red
                               textColor: textColor,
                               subtextColor: subtextColor,
+                            ),
+                            const SizedBox(height: 10),
+
+                            // Bagian Bersih Produser (Tiket + Pajak 10%)
+                            _buildBreakdownRow(
+                              label: 'Bagian Produser (Tiket + Pajak 10%)',
+                              value: summary.formattedNet,
+                              isBold: true,
+                              valueColor: const Color(0xFF039855),
+                              textColor: textColor,
+                              subtextColor: textColor,
                             ),
                           ],
                         ),
@@ -381,14 +413,17 @@ class PromoterIncomeDetailScreen extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-            color: isBold ? textColor : subtextColor,
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+              color: isBold ? textColor : subtextColor,
+            ),
           ),
         ),
+        const SizedBox(width: 12),
         Text(
           value,
           style: TextStyle(

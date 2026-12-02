@@ -77,6 +77,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
         userId: currentUser?.id,
         tierName: widget.order.tier.name,
         totalAmount: configuredOrder.totalAmount,
+        unitPrice: widget.order.tier.price,
         customerNik: currentUser?.nik,
       );
 

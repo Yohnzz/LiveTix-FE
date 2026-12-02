@@ -650,6 +650,99 @@ class TransactionPricing {
     );
   }
 
+  /// Menghitung breakdown biaya & bagi hasil nyata dari satu baris `orders` di database.
+  /// Jika kolom `bagian_produser` / `biaya_aplikasi` di DB masih 0/null (data order lama),
+  /// nilai akan dihitung ulang secara akurat dari `tierUnitPrice * qty` (atau `total_amount`).
+  factory TransactionPricing.fromOrderRow(
+    Map<String, dynamic> row, {
+    int tierUnitPrice = 0,
+  }) {
+    final rawQty = (row['quantity'] as num?)?.toInt() ??
+        (row['jumlah_tiket'] as num?)?.toInt() ??
+        1;
+    final qty = rawQty < 1 ? 1 : rawQty;
+
+    final rawTotalBayar = (row['total_bayar'] as num?)?.toInt() ?? 0;
+    final rawTotalAmt = (row['total_amount'] as num?)?.toInt() ?? 0;
+    final rawGrossAmt = (row['gross_amount'] as num?)?.toInt() ?? 0;
+    final totalPaid = rawTotalBayar > 0
+        ? rawTotalBayar
+        : (rawTotalAmt > 0 ? rawTotalAmt : rawGrossAmt);
+
+    final storedProdShare = (row['bagian_produser'] as num?)?.toInt() ?? 0;
+    final storedAppFee = (row['biaya_aplikasi'] as num?)?.toInt() ??
+        (row['application_fee'] as num?)?.toInt() ??
+        0;
+    final storedTax = (row['pajak_hiburan'] as num?)?.toInt() ?? 0;
+    final storedTicketPrice = (row['harga_tiket'] as num?)?.toInt() ?? 0;
+    final storedRounding = (row['pembulatan'] as num?)?.toInt() ??
+        (row['rounding'] as num?)?.toInt() ??
+        0;
+    final storedAdminShare = (row['bagian_admin'] as num?)?.toInt() ?? 0;
+
+    final storedUnit = (row['harga_satuan'] as num?)?.toInt() ??
+        (row['ticket_price'] as num?)?.toInt() ??
+        0;
+    final effectiveUnit = storedUnit > 0
+        ? storedUnit
+        : (tierUnitPrice > 0
+            ? tierUnitPrice
+            : (totalPaid > 0 ? (totalPaid / (1.12 * qty)).round() : 0));
+
+    if (storedProdShare > 0 && storedAppFee > 0) {
+      final ticketPrice =
+          storedTicketPrice > 0 ? storedTicketPrice : effectiveUnit * qty;
+      final tax = storedTax > 0 ? storedTax : (ticketPrice * 0.10).round();
+      final subtotal = ticketPrice + tax + storedAppFee;
+      final effectiveTotal = totalPaid > 0 ? totalPaid : (subtotal + storedRounding);
+      final rounding = storedRounding > 0
+          ? storedRounding
+          : (effectiveTotal > (storedProdShare + storedAppFee)
+              ? effectiveTotal - storedProdShare - storedAppFee
+              : 0);
+      final adminShare = storedAdminShare > 0
+          ? storedAdminShare
+          : (storedAppFee + rounding);
+      return TransactionPricing(
+        unitPrice: effectiveUnit,
+        quantity: qty,
+        ticketPrice: ticketPrice,
+        entertainmentTax: tax,
+        applicationFee: storedAppFee,
+        subtotal: subtotal,
+        rounding: rounding,
+        totalPay: effectiveTotal,
+        producerShare: storedProdShare,
+        adminShare: adminShare,
+      );
+    }
+
+    final ticketPrice = effectiveUnit * qty;
+    final tax = (ticketPrice * 0.10).round();
+    final appFee = (ticketPrice * 0.02).round();
+    final subtotal = ticketPrice + tax + appFee;
+    final producerShare = ticketPrice + tax;
+    final effectiveTotal =
+        totalPaid >= subtotal ? totalPaid : (((subtotal + 999) ~/ 1000) * 1000);
+    final rounding = effectiveTotal > (producerShare + appFee)
+        ? effectiveTotal - producerShare - appFee
+        : 0;
+    final adminShare = appFee + rounding;
+
+    return TransactionPricing(
+      unitPrice: effectiveUnit,
+      quantity: qty,
+      ticketPrice: ticketPrice,
+      entertainmentTax: tax,
+      applicationFee: appFee,
+      subtotal: subtotal,
+      rounding: rounding,
+      totalPay: effectiveTotal,
+      producerShare: producerShare,
+      adminShare: adminShare,
+    );
+  }
+
   factory TransactionPricing.fromJson(Map<String, dynamic> json) {
     return TransactionPricing(
       unitPrice: (json['harga_satuan'] as num?)?.toInt() ?? 0,
