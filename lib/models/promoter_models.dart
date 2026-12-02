@@ -815,6 +815,25 @@ class PromoterWithdrawalRecord {
   String get formattedAmount => 'Rp${PromoterTicketTier.formatNumber(amount)}';
 }
 
+class PromoterTierRevenueBreakdown {
+  final String tierName;
+  final int ticketsSold;
+  final int baseRevenue;
+  final int taxAmount;
+  final int producerRevenue;
+
+  const PromoterTierRevenueBreakdown({
+    required this.tierName,
+    required this.ticketsSold,
+    required this.baseRevenue,
+    required this.taxAmount,
+    required this.producerRevenue,
+  });
+
+  String get formattedProducerRevenue =>
+      'Rp${PromoterTicketTier.formatNumber(producerRevenue)}';
+}
+
 class PromoterConcertFinanceSummary {
   final String id;
   final String concertTitle;
@@ -825,11 +844,8 @@ class PromoterConcertFinanceSummary {
   final int systemFeeAmount;
   final int netAmount;
 
-  // Breakdown details for Detail Pendapatan screen
-  final int vipTicketsSold;
-  final int vipGross;
-  final int festivalTicketsSold;
-  final int festivalGross;
+  // Rincian nyata per kategori tiket dan status pencairan
+  final List<PromoterTierRevenueBreakdown> tierBreakdowns;
   final String payoutStatus;
   final String transferDestination;
   final String transferDate;
@@ -841,17 +857,14 @@ class PromoterConcertFinanceSummary {
     required this.ticketsSold,
     required this.totalCapacity,
     required this.grossAmount,
-    this.systemFeePercent = 5.0,
+    this.systemFeePercent = 2.0,
     required this.systemFeeAmount,
     required this.netAmount,
-    this.vipTicketsSold = 800,
-    this.vipGross = 400000000,
-    this.festivalTicketsSold = 3400,
-    this.festivalGross = 650000000,
-    this.payoutStatus = 'Payout Sukses',
-    this.transferDestination = 'Ditransfer ke Mandiri (***8842)',
-    this.transferDate = '15 Oktober 2026',
-    this.payoutTransactionId = '#TX-PY9088312',
+    this.tierBreakdowns = const [],
+    this.payoutStatus = 'Tersedia untuk Ditarik',
+    this.transferDestination = 'Belum diatur',
+    this.transferDate = '-',
+    this.payoutTransactionId = '-',
   });
 
   String get formattedTicketsRatio =>

@@ -160,7 +160,7 @@ class PromoterCancellationApprovedScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Disetujui admin pada ${concert.cancellationApprovalDate ?? '20 Okt 2026, 09:15'}',
+                              'Disetujui admin pada ${concert.cancellationApprovalDate ?? '-'}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: subtextColor,

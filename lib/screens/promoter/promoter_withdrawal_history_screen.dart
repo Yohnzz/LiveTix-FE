@@ -31,44 +31,46 @@ class _PromoterWithdrawalHistoryScreenState
     try {
       final rows = await PaymentGatewayService()
           .fetchPromoterWithdrawalHistory(user.id);
-      if (rows.isNotEmpty) {
-        final records = rows.map((r) {
-          final stStr = (r['status']?.toString() ?? 'pending').toLowerCase();
-          WithdrawalStatus st;
-          if (stStr == 'success' || stStr == 'berhasil' || stStr == 'completed') {
-            st = WithdrawalStatus.berhasil;
-          } else if (stStr == 'failed' || stStr == 'gagal' || stStr == 'rejected') {
-            st = WithdrawalStatus.ditolak;
-          } else {
-            st = WithdrawalStatus.menunggu;
-          }
+      final records = rows.map((r) {
+        final stStr = (r['status']?.toString() ?? 'pending').toLowerCase();
+        WithdrawalStatus st;
+        if (stStr == 'success' ||
+            stStr == 'settlement' ||
+            stStr == 'berhasil' ||
+            stStr == 'completed') {
+          st = WithdrawalStatus.berhasil;
+        } else if (stStr == 'failed' || stStr == 'gagal' || stStr == 'rejected') {
+          st = WithdrawalStatus.ditolak;
+        } else {
+          st = WithdrawalStatus.menunggu;
+        }
 
-          final rawCreated = r['created_at']?.toString() ?? '';
-          String dtStr = rawCreated;
-          final dt = DateTime.tryParse(rawCreated);
-          if (dt != null) {
-            final local = dt.toLocal();
-            dtStr =
-                '${local.day} ${_monthName(local.month)} ${local.year}, ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} WIB';
-          }
+        final rawCreated = r['created_at']?.toString() ?? '';
+        String dtStr = rawCreated;
+        final dt = DateTime.tryParse(rawCreated);
+        if (dt != null) {
+          final local = dt.toLocal();
+          dtStr =
+              '${local.day} ${_monthName(local.month)} ${local.year}, ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} WIB';
+        }
 
-          final bank = r['bank_name']?.toString() ?? 'BCA';
-          final acc = r['account_number']?.toString() ?? '***';
-          final masked = acc.length > 4 ? '***${acc.substring(acc.length - 4)}' : acc;
+        final bank = (r['bank_name']?.toString() ?? '').trim();
+        final acc = (r['account_number']?.toString() ?? '').trim();
+        final masked =
+            acc.length > 4 ? '***${acc.substring(acc.length - 4)}' : (acc.isNotEmpty ? acc : '-');
 
-          return PromoterWithdrawalRecord(
-            id: r['id']?.toString() ?? '',
-            dateTimeStr: dtStr,
-            amount: (r['amount'] as num?)?.toInt() ?? 0,
-            bankAccount: '$bank ($masked)',
-            status: st,
-            refId: r['reference_no']?.toString() ?? r['id']?.toString() ?? '',
-            rejectionReason: r['rejection_reason']?.toString(),
-          );
-        }).toList();
+        return PromoterWithdrawalRecord(
+          id: r['id']?.toString() ?? '',
+          dateTimeStr: dtStr,
+          amount: (r['amount'] as num?)?.toInt() ?? 0,
+          bankAccount: '${bank.isNotEmpty ? bank : 'Bank'} ($masked)',
+          status: st,
+          refId: r['reference_no']?.toString() ?? r['id']?.toString() ?? '',
+          rejectionReason: r['rejection_reason']?.toString(),
+        );
+      }).toList();
 
-        PromoterDataService().withdrawalRecordsNotifier.value = records;
-      }
+      PromoterDataService().withdrawalRecordsNotifier.value = records;
     } catch (e) {
       debugPrint('Error loading withdrawal history: $e');
     } finally {

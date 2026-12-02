@@ -13,10 +13,8 @@ class AdminWithdrawScreen extends StatefulWidget {
 
 class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
   final TextEditingController _amountController = TextEditingController();
-  final TextEditingController _accountNumberController =
-      TextEditingController(text: '1234567890');
-  final TextEditingController _accountNameController =
-      TextEditingController(text: 'PT LiveTix Indonesia');
+  final TextEditingController _accountNumberController = TextEditingController();
+  final TextEditingController _accountNameController = TextEditingController();
 
   String _selectedBank = 'BCA';
   final List<String> _bankList = ['BCA', 'Mandiri', 'BNI', 'BRI'];
@@ -53,34 +51,41 @@ class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
+    final user = DataService().currentUser;
+    final adminId = user?.id ?? '';
     final results = await Future.wait([
       PaymentGatewayService().getAdminBalance(),
       PaymentGatewayService().fetchAdminWithdrawalHistory(),
       PaymentGatewayService().fetchAdminFeeHistory(),
+      if (adminId.isNotEmpty)
+        PaymentGatewayService().fetchAdminBankAccount(adminId)
+      else
+        Future.value(<String, String>{}),
     ]);
 
     if (mounted) {
       final rawFeeHistory = results[2] as List<Map<String, dynamic>>;
+      final bankInfo = results[3] as Map<String, String>;
       final mappedFees = <Map<String, dynamic>>[];
       for (final f in rawFeeHistory) {
         final concertTitle = f['concert_title']?.toString() ??
             f['description']?.toString() ??
             'Transaksi Tiket Konser';
         final orderId = f['order_id']?.toString() ?? f['id']?.toString() ?? '-';
-        final gross = (f['gross_amount'] as num?)?.toInt() ??
+        final gross = (f['resolved_gross'] as num?)?.toInt() ??
+            (f['gross_amount'] as num?)?.toInt() ??
             (f['total_amount'] as num?)?.toInt() ??
             0;
-        final appFee = (f['application_fee'] as num?)?.toInt() ??
+        final appFee = (f['resolved_app_fee'] as num?)?.toInt() ??
+            (f['application_fee'] as num?)?.toInt() ??
             (f['biaya_aplikasi'] as num?)?.toInt() ??
-            (f['entry_type'] == 'FEE_APLIKASI'
-                ? (f['amount'] as num?)?.toInt() ?? 0
-                : 0);
-        final rounding = (f['rounding'] as num?)?.toInt() ??
+            0;
+        final rounding = (f['resolved_rounding'] as num?)?.toInt() ??
+            (f['rounding'] as num?)?.toInt() ??
             (f['pembulatan'] as num?)?.toInt() ??
-            (f['entry_type'] == 'PEMBULATAN'
-                ? (f['amount'] as num?)?.toInt() ?? 0
-                : 0);
-        final rawDt = f['created_at']?.toString() ?? '';
+            0;
+        final rawDt =
+            (f['paid_at'] ?? f['created_at'])?.toString() ?? '';
         final dt = DateTime.tryParse(rawDt)?.toLocal();
         final dateStr = dt != null
             ? '${dt.day}/${dt.month}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')} WIB'
@@ -100,8 +105,23 @@ class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
         _withdrawalHistory = results[1] as List<Map<String, dynamic>>;
         _feeHistory = mappedFees;
         _isLoading = false;
-        if (_balance.availableFeeBalance > 0 && _amountController.text.isEmpty) {
-          _amountController.text = _formatCurrencyRaw(_balance.availableFeeBalance);
+        final savedBank = bankInfo['bank_name'] ?? '';
+        if (savedBank.isNotEmpty && _bankList.contains(savedBank)) {
+          _selectedBank = savedBank;
+        }
+        final savedAccNo = bankInfo['account_number'] ?? '';
+        if (savedAccNo.isNotEmpty && _accountNumberController.text.isEmpty) {
+          _accountNumberController.text = savedAccNo;
+        }
+        final savedAccName = bankInfo['account_name'] ?? '';
+        if (savedAccName.isNotEmpty && _accountNameController.text.isEmpty) {
+          _accountNameController.text = savedAccName;
+        }
+        if (_balance.availableFeeBalance > 0) {
+          _amountController.text =
+              _formatCurrencyRaw(_balance.availableFeeBalance);
+        } else {
+          _amountController.clear();
         }
       });
     }
@@ -172,14 +192,37 @@ class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
       return;
     }
 
-    setState(() => _isSubmitting = true);
+    final accNo = _accountNumberController.text.trim();
+    final accName = _accountNameController.text.trim();
+    if (accNo.isEmpty || accName.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nomor rekening dan nama pemilik rekening wajib diisi.'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
     final user = DataService().currentUser;
+    final adminId = user?.id ?? '';
+    if (adminId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sesi Admin tidak ditemukan. Silakan login ulang.'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
     final res = await PaymentGatewayService().requestAdminWithdrawal(
-      adminId: user?.id ?? 'a0000000-0000-0000-0000-000000000001',
+      adminId: adminId,
       amount: amount,
       bankName: _selectedBank,
-      accountNumber: _accountNumberController.text.trim(),
-      accountName: _accountNameController.text.trim(),
+      accountNumber: accNo,
+      accountName: accName,
     );
 
     if (!mounted) return;
@@ -671,6 +714,8 @@ class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
                                 keyboardType: TextInputType.number,
                                 style: TextStyle(color: textPri),
                                 decoration: InputDecoration(
+                                  hintText: 'Masukkan nomor rekening tujuan',
+                                  hintStyle: TextStyle(color: textSec, fontSize: 13),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(12),
                                     borderSide: BorderSide(color: border),
@@ -694,6 +739,8 @@ class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
                                 controller: _accountNameController,
                                 style: TextStyle(color: textPri),
                                 decoration: InputDecoration(
+                                  hintText: 'Masukkan nama pemilik rekening',
+                                  hintStyle: TextStyle(color: textSec, fontSize: 13),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(12),
                                     borderSide: BorderSide(color: border),
@@ -804,7 +851,7 @@ class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                       child: Icon(
-                                        status == 'success'
+                                        (status == 'success' || status == 'completed')
                                             ? Icons.check_circle_outline_rounded
                                             : (status == 'failed'
                                                 ? Icons.error_outline_rounded
@@ -946,7 +993,7 @@ class _AdminWithdrawScreenState extends State<AdminWithdrawScreen> {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            'Biaya Aplikasi: ${_formatCurrency(h['appFee'] as int)} · Pembulatan: ${_formatCurrency(h['rounding'] as int)}',
+                                            'Biaya Admin (2%): ${_formatCurrency(h['appFee'] as int)} · Pembulatan: ${_formatCurrency(h['rounding'] as int)}',
                                             style: TextStyle(
                                               fontSize: 10.5,
                                               color: textSec,

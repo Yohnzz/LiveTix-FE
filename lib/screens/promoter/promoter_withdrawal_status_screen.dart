@@ -15,7 +15,7 @@ class PromoterWithdrawalStatusScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = PromoterDataService();
 
-    final dateStr = record?.dateTimeStr ?? '20 Okt 2026 · 09:12 WIB';
+    final dateStr = record?.dateTimeStr ?? '-';
     final isDone = record?.status == WithdrawalStatus.berhasil;
     final isRejected = record?.status == WithdrawalStatus.ditolak;
 

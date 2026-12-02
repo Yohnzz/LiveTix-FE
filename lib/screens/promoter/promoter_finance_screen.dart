@@ -24,17 +24,16 @@ class _PromoterFinanceScreenState extends State<PromoterFinanceScreen> {
 
   Future<void> _refreshFinanceData() async {
     final user = DataService().currentUser;
-    final producerId = (user != null && user.id.isNotEmpty)
-        ? user.id
-        : 'b3f25b77-6fb1-4004-90ac-f8e877b2eed4';
-    PaymentGatewayService().getPromoterBalance(producerId).then((bal) {
+    final producerId = user?.id ?? '';
+    await PromoterDataService().fetchPromoterConcertsFromSupabase();
+    if (producerId.isNotEmpty) {
+      final bal = await PaymentGatewayService().getPromoterBalance(producerId);
       if (mounted) {
         final service = PromoterDataService();
         service.activeBalanceNotifier.value = bal.availableBalance;
         service.pendingBalanceNotifier.value = bal.pendingBalance;
       }
-    });
-    await PromoterDataService().fetchPromoterConcertsFromSupabase();
+    }
   }
 
   void _showPeriodFilterDialog() {
@@ -59,7 +58,7 @@ class _PromoterFinanceScreenState extends State<PromoterFinanceScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            ...['Semua Periode', 'Bulan Ini (Okt 2026)', '30 Hari Terakhir', 'Tahun 2026'].map((period) {
+            ...['Semua Periode', 'Bulan Ini', '30 Hari Terakhir', 'Tahun Ini'].map((period) {
               final isSelected = _selectedPeriod == period;
               return ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -288,7 +287,7 @@ class _PromoterFinanceScreenState extends State<PromoterFinanceScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   const Text(
-                                    'Dapat ditarik setelah waktu mulai konser terlewati',
+                                    'Dana tertahan untuk konser dibatalkan / proses refund',
                                     style: TextStyle(
                                       fontSize: 10,
                                       color: Colors.white60,
@@ -360,6 +359,44 @@ class _PromoterFinanceScreenState extends State<PromoterFinanceScreen> {
               ValueListenableBuilder<List<PromoterConcertFinanceSummary>>(
                 valueListenable: service.concertFinanceSummariesNotifier,
                 builder: (context, concertList, _) {
+                  if (concertList.isEmpty) {
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: cardBorder),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.receipt_long_outlined,
+                            size: 36,
+                            color: subtextColor,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Belum ada data pendapatan konser',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: textColor,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Pendapatan tiket terjual dan rincian biaya akan otomatis tampil di sini.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: subtextColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
                   return ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -456,18 +493,19 @@ class _PromoterFinanceScreenState extends State<PromoterFinanceScreen> {
           ),
           const SizedBox(height: 6),
 
-          // Row 2: Kotor
+          // Row 2: Total Pembayaran Pembeli
           _buildInfoRow(
-            label: 'Kotor',
+            label: 'Total Pembayaran Pembeli',
             value: item.formattedGross,
             textColor: textColor,
             subtextColor: subtextColor,
           ),
           const SizedBox(height: 6),
 
-          // Row 3: Biaya Sistem (5%)
+          // Row 3: Biaya Sistem Platform (2%)
           _buildInfoRow(
-            label: 'Biaya Sistem (${item.systemFeePercent.toInt()}%)',
+            label:
+                'Biaya Sistem Platform (${item.systemFeePercent.toStringAsFixed(item.systemFeePercent.truncateToDouble() == item.systemFeePercent ? 0 : 1)}%)',
             value: item.formattedSystemFee,
             valueColor: const Color(0xFFD92D20), // Red
             textColor: textColor,
